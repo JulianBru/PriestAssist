@@ -8,11 +8,12 @@ Retail only. `LibSharedMedia-3.0` is optional and adds your full font collection
 
 ## Quick start
 
-1. Target the player you want to buff and type `/pa`. Two macros, `PriestAssist PI` and `PriestAssist VF`, are created in your general macro tab (switchable to the character tab in the config).
-2. Drag them to your action bars.
-3. Type `/pa open` to configure the reminder, macro tab, combat potions and trinket slot. Right-clicking the minimap button does the same.
+1. Target the player you want to buff and type `/pa`. Six macros are created in your general macro tab (switchable to the character tab in the config):
+   `PriestAssist PI` (Power Infusion), `PriestAssist VF` (Voidform), `PriestAssist UP` (Ultimate Penitence, or Power Word: Barrier if talented), `PriestAssist EV` (Evangelism), `PriestAssist HY` (Divine Hymn) and `PriestAssist AP` (Apotheosis).
+2. Drag the ones for your specialisation to your action bars. Every priest gets all six, so a specialisation change never empties a slot.
+3. Type `/pa open` to configure the reminder, the macros, combat potions and the buddy frame. Right-clicking the minimap button does the same.
 
-The macro you pick as primary carries the shared cooldowns (trinket, Power Infusion, potion); the other one keeps only its own spell.
+Trinket, racial and the Power Infusion line are chosen for each macro separately. The combat potion goes into one macro per profile, and you pick which.
 
 ## Picking a target
 
@@ -22,7 +23,7 @@ Priests running the addon tell each other what they have picked, so two of you d
 
 ## Profiles
 
-Open World, Delves, Dungeon, Raid and PvP each get their own profile — primary macro, combat potion, potion priority, trinket slot, target announcement and custom lines — and each of the three priest specialisations keeps its own set of those. A healer takes Power Infusion for the raid's damage, so their macro has no reason to carry a trinket, a potion or a racial; a Shadow priest's does.
+Open World, Delves, Dungeon, Raid and PvP each get their own profile — per-macro trinket, racial and Power Infusion line, combat potion and which macro carries it, target announcement and custom lines — and each of the three priest specialisations keeps its own set of those. A healer takes Power Infusion for the raid's damage, so their macro has no reason to carry a trinket, a potion or a racial; a Shadow priest's does.
 
 Profiles are shared across your account, so two priests with the same specialisation share settings while Discipline and Shadow do not overwrite each other.
 

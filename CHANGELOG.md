@@ -1,6 +1,12 @@
 # Priest Assist
 
-## [1.10.4](https://github.com/JulianBru/PriestAssist/tree/v1.10.2)
+## [1.10.5](https://github.com/JulianBru/PriestAssist/tree/v1.10.5)
+
+### Updated
+
+- Updated for patch 12.1.7.
+
+## [1.10.4](https://github.com/JulianBru/PriestAssist/tree/v1.10.4)
 
 ### Updated
 

@@ -1,5 +1,5 @@
-## Interface: 120100, 120105
-## Version: 1.10.4
+## Interface: 120100, 120105, 120107
+## Version: 1.10.5
 ## Title: Priest Assist
 ## Author: Julsanity (CheersItsJulian)
 ## SavedVariables: PriestAssistDB
