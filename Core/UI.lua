@@ -963,6 +963,16 @@ function UI.CreateDropdown(parent, width, maxSlots)
         -- Taken at open rather than at build, for the same reason the button is
         -- anchored instead of sized: the dropdown may be narrower now than it
         -- was at login.
+        --
+        -- The scale for the same reason the list is not a child: it hangs off
+        -- UIParent and inherits nothing from the window. Without this a window
+        -- drawn at 80% opens its lists at full size and a quarter too wide.
+        local own, screen = dd:GetEffectiveScale(), UIParent:GetEffectiveScale()
+
+        if type(own) == "number" and type(screen) == "number" and own > 0 and screen > 0 then
+            dd.list:SetScale(own / screen)
+        end
+
         dd.list:SetWidth(dd:GetWidth())
         dd.list:SetPoint("TOPLEFT", dd.button, "BOTTOMLEFT", 0, -2)
         dd.list:SetFrameLevel((dd:GetFrameLevel() or 1) + 50)

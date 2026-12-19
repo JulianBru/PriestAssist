@@ -3,6 +3,12 @@ local UI = ns.UI
 local frames = ns.frames
 local state = ns.state
 
+-- Counts every font set on purpose and every redraw, see RedrawReminderFont.
+-- A redraw's second step compares against it, so it never puts back a size
+-- that somebody replaced in the meantime.
+local fontToken = 0
+local redrawWaiting = false
+
 function ns.ApplyReminderFont(fontPath, fontSize, outlineStyle)
     local reminderText = frames.reminderText
     local size = fontSize or ns.DEFAULTS.reminderFontSize
@@ -18,6 +24,7 @@ function ns.ApplyReminderFont(fontPath, fontSize, outlineStyle)
     -- The chosen font becomes the new base, so a glyph fallback that is active
     -- right now never restores the font this call is replacing.
     reminderText.paBaseFont = nil
+    fontToken = fontToken + 1
 
     if reminderText:SetFont(fontPath, size, outline) then
         return fontPath
@@ -53,6 +60,49 @@ function ns.GetReminderPreviewText()
     return preview
 end
 
+-- After a fresh login the client can draw the text smaller than the size it
+-- was given. Seen on 2.0 with a font from another addon: GetFont answers the
+-- saved font and size, setting those same values again changes nothing, and
+-- the first SetFont with a different size puts it right -- for that size and
+-- for the saved one after it. Moving the slider by one and back did that by
+-- hand.
+--
+-- Why the client does it is not known, so the remedy is the one that was
+-- watched working and nothing cleverer: when the frame is about to appear the
+-- size goes up by one, and on the next frame it comes back. Both steps in the
+-- same frame were tried first and did nothing, with or without measuring the
+-- text in between -- the client only acts on what is left when it draws.
+--
+-- The second step takes whatever font the string has by then, because the
+-- glyph fallback may have swapped it, and is skipped when the font was set on
+-- purpose in between: the slider's new size is the one to keep.
+local function RedrawReminderFont(reminderText)
+    local font, size, flags = reminderText:GetFont()
+
+    if redrawWaiting or type(font) ~= "string" or type(size) ~= "number" then
+        return
+    end
+
+    fontToken = fontToken + 1
+
+    local token = fontToken
+
+    redrawWaiting = true
+    reminderText:SetFont(font, size + 1, flags)
+
+    C_Timer.After(0, function()
+        redrawWaiting = false
+
+        if token ~= fontToken then
+            return
+        end
+
+        local currentFont, _, currentFlags = reminderText:GetFont()
+
+        reminderText:SetFont(currentFont, size, currentFlags)
+    end)
+end
+
 function ns.UpdateReminderVisibility()
     local reminderFrame = frames.reminderFrame
     local reminderText = frames.reminderText
@@ -69,14 +119,15 @@ function ns.UpdateReminderVisibility()
         end
     end
 
-    if state.reminderActive then
+    if state.reminderActive or inEditMode then
         reminderText:SetText(UI.ApplyGlyphFallback(reminderText, ns.GetReminderPreviewText()))
-        reminderFrame:Show()
-        return
-    end
 
-    if inEditMode then
-        reminderText:SetText(UI.ApplyGlyphFallback(reminderText, ns.GetReminderPreviewText()))
+        -- After the text, so the glyph fallback has already picked the font
+        -- this showing is drawn in.
+        if not reminderFrame:IsShown() then
+            RedrawReminderFont(reminderText)
+        end
+
         reminderFrame:Show()
         return
     end

@@ -1,5 +1,15 @@
 # Priest Assist
 
+## [2.0.1](https://github.com/JulianBru/PriestAssist/tree/v2.0.1)
+
+### Added
+
+- Two buttons in the title bar of the settings, next to the search, draw the window smaller or larger, from 70% to 130%. A click on the value between them returns to 100%.
+
+### Fixed
+
+- After logging in, the reminder text was sometimes drawn smaller than its Font Size until the slider was moved.
+
 ## [2.0.0](https://github.com/JulianBru/PriestAssist/tree/v2.0.0)
 
 Merry Christmas! Our present this year is a new settings window for Priest Assist. We plan to keep the addon maintained in patch 12.2 as well. Happy holidays, and thank you for playing with it.

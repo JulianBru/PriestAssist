@@ -455,6 +455,9 @@ ns.DEFAULTS = {
     -- The panel wears the colour of your specialisation. Off, it is white, as
     -- it was on every character before 2.0.
     useSpecColors = true,
+    -- How large the settings window and the windows it opens are drawn, from
+    -- the buttons in its title bar. 1 is the size it was designed at.
+    configScale = 1,
     -- Damage Gain tab: in a group, show only specs that are actually there.
     priorityFilterToGroup = true,
     -- Reads the Power Infusion assignment out of the MRT raid note. Raid only.

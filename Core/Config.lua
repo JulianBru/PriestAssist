@@ -342,6 +342,119 @@ local function Card(parent, title, opts)
     return card
 end
 
+-- ─── Window scale ─────────────────────────────────────────────────────────────
+--
+-- The settings window and the windows it opens -- the Info windows, What's New,
+-- the raid note lines -- are drawn at one scale, set from the title bar and
+-- kept for every character. The reminder and the buddy frame are not part of
+-- it; each has a size of its own in its tab.
+
+local SCALE_MIN, SCALE_MAX, SCALE_STEP = 0.70, 1.30, 0.05
+
+local scaledWindows = {}
+
+--- The largest step at which the settings window still fits the screen. Never
+--- below the smallest step: a screen that small cannot hold the window at any
+--- setting, and refusing to draw it would help nobody.
+local function ScaleLimit()
+    local limit = SCALE_MAX
+    local screenW, screenH = UIParent:GetWidth(), UIParent:GetHeight()
+
+    if type(screenW) == "number" and type(screenH) == "number" and screenW > 0 and screenH > 0 then
+        limit = math.min(limit, screenW / W, screenH / H)
+    end
+
+    -- Down to a whole step. The small nudge is for 1.30 / 0.05 arriving as
+    -- 25.999 and losing a step that fits.
+    limit = math.floor(limit / SCALE_STEP + 0.0001) * SCALE_STEP
+
+    return math.max(SCALE_MIN, limit)
+end
+
+--- The scale in use: the saved one, on a whole step and inside what fits.
+function ns.GetConfigScale()
+    local db = ns.GetDB()
+    local scale = tonumber(db and db.configScale) or 1
+
+    scale = math.floor(scale / SCALE_STEP + 0.5) * SCALE_STEP
+
+    return math.max(SCALE_MIN, math.min(ScaleLimit(), scale))
+end
+
+--- A window that follows the scale from now on. Called once per window, when
+--- it is built and still sits on the anchor it was given.
+local function RegisterScaledWindow(frame)
+    scaledWindows[#scaledWindows + 1] = frame
+    frame:SetScale(ns.GetConfigScale())
+end
+
+--- Changes the scale of a window that may have been dragged. A frame's offsets
+--- are measured in its own scale, so the scale alone would slide it across the
+--- screen; one point of it is noted before and put back after.
+---
+--- That point is the window's centre, or the middle of `pivot` when one is
+--- given: the button that was clicked. Scaled around its centre, the settings
+--- window moves its title bar some 17 pixels a step, and the button would be
+--- gone from under the mouse after the first click of several.
+local function RescaleInPlace(frame, scale, pivot)
+    local x, y = frame:GetCenter()
+    local before = frame:GetEffectiveScale()
+    local pivotX, pivotY
+
+    if pivot then
+        pivotX, pivotY = pivot:GetCenter()
+    end
+
+    frame:SetScale(scale)
+
+    local after = frame:GetEffectiveScale()
+
+    if type(x) ~= "number" or type(y) ~= "number"
+        or type(before) ~= "number" or type(after) ~= "number"
+        or before <= 0 or after <= 0 then
+        return
+    end
+
+    -- On the screen, the centre ends up as far from the fixed point as the
+    -- window grew; without a pivot the fixed point is the centre itself. The
+    -- pivot is a child at the window's own scale, so `before` converts both.
+    local grown = after / before
+
+    if type(pivotX) ~= "number" or type(pivotY) ~= "number" then
+        pivotX, pivotY = x, y
+    end
+
+    local screenX = (pivotX + (x - pivotX) * grown) * before
+    local screenY = (pivotY + (y - pivotY) * grown) * before
+
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", screenX / after, screenY / after)
+end
+
+--- `pivot` is optional: a part of the settings window that should stay where
+--- it is on the screen. Every other window is scaled around its centre.
+function ns.SetConfigScale(scale, pivot)
+    local db = ns.GetDB()
+
+    db.configScale = scale
+
+    -- Read back rather than used as given: that is where it lands on a step
+    -- and inside the limit, and the saved value should be the one in use.
+    scale = ns.GetConfigScale()
+    db.configScale = scale
+
+    -- An open list was sized for the old scale.
+    UI.CloseDropdown()
+
+    for _, frame in ipairs(scaledWindows) do
+        RescaleInPlace(frame, scale, frame == frames.configPanel and pivot or nil)
+    end
+
+    if configControls.scaleValue then
+        configControls.scaleValue.Update()
+    end
+end
+
 local function Elevate(dd, panel)
     if dd and dd.list then
         dd.list:SetFrameStrata("TOOLTIP")
@@ -520,6 +633,7 @@ function ns.ShowPlanAsNote()
         close:SetOnClick(function() frame:Hide() end)
 
         frames.planNote = frame
+        RegisterScaledWindow(frame)
     end
 
     frame.box:SetValue(table.concat(lines, "\n"))
@@ -557,6 +671,7 @@ local function InfoWindow(key, title, width, height)
     close:SetOnClick(function() frame:Hide() end)
 
     frames[key] = frame
+    RegisterScaledWindow(frame)
 
     -- The content scrolls rather than the window growing to fit it. Text this
     -- long otherwise sets the window height, and the window that explains the
@@ -1159,6 +1274,7 @@ function ns.CreateConfigPanel()
     )
     frames.configPanel = configPanel
     configPanel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    RegisterScaledWindow(configPanel)
     -- The tab strip sits directly under the title and is its own box; a line
     -- between the two would be a second edge two pixels above the first.
     configPanel.titleSeparator:Hide()
@@ -1272,6 +1388,85 @@ function ns.CreateConfigPanel()
     searchBox:SetPoint("RIGHT", close, "LEFT", -10, 0)
     searchBox:SetFrameLevel((configPanel:GetFrameLevel() or 20) + 3)
     configControls.searchBox = searchBox
+
+    -- The window's scale, left of the search: smaller, the value, larger. The
+    -- value is a button too and goes back to 100%. Boxed like the close
+    -- button, and raised above the drag handle like the search field.
+    do
+        local level = (configPanel:GetFrameLevel() or 20) + 3
+
+        local function HeadButton(text, width, onClick)
+            local btn = CreateFrame("Button", nil, configPanel)
+            btn:SetSize(width, 28)
+            btn:SetFrameLevel(level)
+
+            btn.label = UI.CreateFontString(btn, text, "text", "FONT_TITLE")
+            btn.label:SetPoint("CENTER", 0, 0)
+
+            local hovered, enabled = false, true
+
+            local function Paint()
+                local lit = hovered and enabled
+
+                UI.SkinFrame(btn, lit and "bgHover" or "bgWidget", lit and "accent" or "border", 5)
+                btn.label:SetColor(enabled and "text" or "textDim")
+            end
+
+            -- A step that is not there: the box stays, the sign goes grey and
+            -- the mouse no longer lights it.
+            function btn:SetAvailable(available)
+                enabled = available and true or false
+                Paint()
+            end
+
+            btn:SetScript("OnEnter", function() hovered = true; Paint() end)
+            btn:SetScript("OnLeave", function() hovered = false; Paint() end)
+            btn:SetScript("OnHide",  function() hovered = false; Paint() end)
+            btn:SetScript("OnClick", function()
+                if enabled then
+                    onClick()
+                end
+            end)
+
+            Paint()
+            UI.OnAccentChanged(Paint)
+
+            return btn
+        end
+
+        -- Each button passes itself as the point that stays put, so it is
+        -- still under the mouse for the next click.
+        local larger, value, smaller
+
+        local function Step(direction, btn)
+            ns.SetConfigScale(ns.GetConfigScale() + direction * SCALE_STEP, btn)
+        end
+
+        larger = HeadButton("+", 28, function() Step(1, larger) end)
+        larger:SetPoint("RIGHT", searchBox, "LEFT", -10, 0)
+
+        value = HeadButton("100%", 52, function() ns.SetConfigScale(1, value) end)
+        value:SetPoint("RIGHT", larger, "LEFT", -4, 0)
+
+        -- An en dash rather than the hyphen: the hyphen is half as wide as the
+        -- plus beside it, and the true minus sign is not in every client font.
+        smaller = HeadButton("\226\128\147", 28, function() Step(-1, smaller) end)
+        smaller:SetPoint("RIGHT", value, "LEFT", -4, 0)
+
+        function value.Update()
+            local scale = ns.GetConfigScale()
+
+            value.label:SetText(string.format("%d%%", math.floor(scale * 100 + 0.5)))
+            smaller:SetAvailable(scale > SCALE_MIN + 0.001)
+            larger:SetAvailable(scale < ScaleLimit() - 0.001)
+        end
+
+        value.Update()
+
+        configControls.scaleDown  = smaller
+        configControls.scaleValue = value
+        configControls.scaleUp    = larger
+    end
 
     -- ── Tab bar ───────────────────────────────────────────────────────────────
     -- One rounded strip holding every tab, the active one filled in the accent.
