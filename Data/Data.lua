@@ -192,6 +192,20 @@ ns.VOID_ACCENT_COLOR = { 1.00, 1.00, 1.00, 1.00 }
 ns.VOID_BUTTON_COLOR = { 1.00, 1.00, 1.00, 0.10 }
 ns.VOID_BUTTON_HOVER_COLOR = { 1.00, 1.00, 1.00, 0.20 }
 
+-- The panel's accent per specialisation, since 2.0. Keyed by specialisation
+-- ID as plain numbers: ns.PRIEST_SPEC_* live in SpecPriority.lua, which loads
+-- after this file.
+--
+-- `fill` is the accent as a surface, for the one case where that is not the
+-- accent itself. Shadow's purple is bright enough for a bar three pixels wide
+-- and too bright to carry white text, so its filled tab is a shade darker.
+ns.SPEC_ACCENT_COLORS = {
+    [256] = { accent = { 0.271, 0.753, 0.878, 1.00 } },   -- Discipline
+    [257] = { accent = { 0.941, 0.761, 0.290, 1.00 } },   -- Holy
+    [258] = { accent = { 0.604, 0.420, 0.961, 1.00 },     -- Shadow
+              fill   = { 0.498, 0.310, 0.878, 1.00 } },
+}
+
 ns.BUILTIN_FONTS = {
     { name = "Friz Quadrata", text = "Friz Quadrata", value = "Friz Quadrata", path = "Fonts\\FRIZQT__.TTF" },
     { name = "Arial Narrow", text = "Arial Narrow", value = "Arial Narrow", path = "Fonts\\ARIALN.TTF" },
@@ -438,6 +452,9 @@ ns.DEFAULTS = {
         pvp     = "pvp",
     },
     autoSwitchProfiles = false,
+    -- The panel wears the colour of your specialisation. Off, it is white, as
+    -- it was on every character before 2.0.
+    useSpecColors = true,
     -- Damage Gain tab: in a group, show only specs that are actually there.
     priorityFilterToGroup = true,
     -- Reads the Power Infusion assignment out of the MRT raid note. Raid only.
@@ -796,11 +813,45 @@ end
 --- checkboxes still wearing the palette's purple because that step is invisible
 --- when you forget it.
 ---
---- Must run before any widget is created. Core.lua does this at PLAYER_LOGIN,
---- two lines above CreateConfigPanel.
+--- This is the white theme, which was the only one until 2.0 and is now what
+--- ns.ApplyThemeAccent below falls back to. That function is the one to call;
+--- Core.lua does at PLAYER_LOGIN, two lines above CreateConfigPanel, so the
+--- first widget is already built in the right colour.
 function ns.ApplyVoidTheme()
     if UI and UI.SetAddonAccentColor then
         UI.SetAddonAccentColor("accent", ns.VOID_ACCENT_COLOR, ns.VOID_BUTTON_COLOR, ns.VOID_BUTTON_HOVER_COLOR)
+    end
+end
+
+--- The accent for the character as it is right now: the specialisation's
+--- colour, or white where there is none to take -- the setting is off, or this
+--- is not a priest.
+---
+--- Safe to call as often as anything happens that might matter. It compares
+--- before it acts, because setting the accent repaints every widget and
+--- refreshes the panel, and the events that lead here fire for reasons that
+--- have nothing to do with colour.
+local appliedAccent
+
+function ns.ApplyThemeAccent()
+    local db = ns.GetDB()
+    local specID = db and db.useSpecColors ~= false and ns.GetOwnPriestSpec and ns.GetOwnPriestSpec()
+    local colors = specID and ns.SPEC_ACCENT_COLORS[specID]
+    local key = colors and specID or "white"
+
+    if key == appliedAccent then
+        return
+    end
+
+    appliedAccent = key
+
+    if not colors then
+        ns.ApplyVoidTheme()
+        return
+    end
+
+    if UI and UI.SetAddonAccentColor then
+        UI.SetAddonAccentColor("accent", colors.accent, nil, nil, colors.fill)
     end
 end
 

@@ -13,22 +13,37 @@ UI.UIParent = UIParent
 
 -- ─── Skin palette ─────────────────────────────────────────────────────────────
 
+-- Blue-tinted greys since 2.0, taken from the mockup the redesign was agreed
+-- on. bgInput is new: fields you type into and boxes you tick sit darker than
+-- the window, buttons sit lighter, so the two read apart without a label.
 local C = {
-    bg        = { 0.063, 0.063, 0.067, 0.97 },
-    bgPanel   = { 0.094, 0.094, 0.102, 1.00 },
-    bgWidget  = { 0.118, 0.122, 0.133, 1.00 },
-    bgHover   = { 0.188, 0.192, 0.208, 1.00 },
-    border    = { 0.208, 0.212, 0.227, 1.00 },
-    separator = { 0.165, 0.169, 0.184, 1.00 },
-    text      = { 0.894, 0.894, 0.894, 1.00 },
-    textDim   = { 0.650, 0.655, 0.670, 1.00 },
+    bg        = { 0.055, 0.063, 0.078, 0.98 },
+    bgPanel   = { 0.075, 0.086, 0.106, 1.00 },
+    bgWidget  = { 0.102, 0.114, 0.141, 1.00 },
+    bgHover   = { 0.137, 0.157, 0.200, 1.00 },
+    bgInput   = { 0.043, 0.047, 0.059, 1.00 },
+    border    = { 0.149, 0.165, 0.196, 1.00 },
+    separator = { 0.137, 0.149, 0.176, 1.00 },
+    text      = { 0.914, 0.922, 0.933, 1.00 },
+    textDim   = { 0.604, 0.631, 0.678, 1.00 },
     white     = { 1.000, 1.000, 1.000, 1.00 },
     gray      = { 0.600, 0.608, 0.624, 1.00 },
     gold      = { 1.000, 0.820, 0.000, 1.00 },
     danger    = { 1.000, 0.350, 0.350, 1.00 },
     accent    = { 0.659, 0.400, 0.961, 1.00 },
     black     = { 0.000, 0.000, 0.000, 1.00 },
+    -- The two below belong to the accent and are rewritten whenever it changes,
+    -- see UI.SetAddonAccentColor. accentFill is the accent as a surface (a
+    -- ticked box, the active tab), onAccent is what is drawn on that surface.
+    accentFill = { 0.659, 0.400, 0.961, 1.00 },
+    onAccent   = { 1.000, 1.000, 1.000, 1.00 },
 }
+
+-- Everything in the palette holds still except the accent and the two entries
+-- derived from it. A font string or widget painted in one of these has to be
+-- repainted when the specialisation changes; one painted in anything else never
+-- does, and should not pay for a listener.
+local ACCENT_DERIVED = { accent = true, accentFill = true, onAccent = true }
 
 -- ─── Accent color registry ────────────────────────────────────────────────────
 
@@ -69,7 +84,26 @@ function UI.GetColorTable(name, alpha)
     return { t[1], t[2], t[3], alpha or t[4] or 1.0 }
 end
 
-function UI.SetAddonAccentColor(addon, color, normalColor, hoverColor)
+-- ─── Accent listeners ────────────────────────────────────────────────────────
+--
+-- Until 2.0 the accent was set once, before the first widget existed, and every
+-- widget read it at build. It follows the specialisation now, so it can change
+-- under a panel that is already on screen, and each widget that drew something
+-- in it has to draw it again.
+--
+-- A list of callbacks rather than a list of widgets: what "again" means differs
+-- per widget, and only the widget knows. Never removed from -- nothing in this
+-- addon destroys a widget, WoW has no way to.
+local accentListeners = {}
+
+function UI.OnAccentChanged(callback)
+    accentListeners[#accentListeners + 1] = callback
+end
+
+--- @param fillColor table|nil the accent as a filled surface, where that should
+---        differ from the accent as a line. Shadow's purple is the case: bright
+---        enough for a 3px bar, too bright to put white text on.
+function UI.SetAddonAccentColor(addon, color, normalColor, hoverColor, fillColor)
     local base   = Resolve(color       or { 0.659, 0.400, 0.961, 1.0 })
     local normal = Resolve(normalColor or { base[1], base[2], base[3], 0.30 })
     local hover  = Resolve(hoverColor  or { base[1], base[2], base[3], 0.60 })
@@ -79,50 +113,234 @@ function UI.SetAddonAccentColor(addon, color, normalColor, hoverColor)
         normal = normal,
         hover  = hover,
     }
+
+    -- Only the palette's own accent drives the derived entries and the
+    -- repaint. A second addon name registered here is a colour somebody looks
+    -- up by that name, and no widget is painted in it by default.
+    if addon ~= "accent" then
+        return
+    end
+
+    local fill = Resolve(fillColor or base)
+    C.accentFill[1], C.accentFill[2], C.accentFill[3], C.accentFill[4] = fill[1], fill[2], fill[3], 1.0
+
+    -- Relative luminance, the sRGB weights without the gamma step. Close
+    -- enough to pick between two answers: Discipline's cyan, Holy's gold and
+    -- plain white land well above the line, Shadow's purple well below.
+    local luminance = 0.2126 * fill[1] + 0.7152 * fill[2] + 0.0722 * fill[3]
+    local on = (luminance > 0.55) and C.bg or C.white
+    C.onAccent[1], C.onAccent[2], C.onAccent[3], C.onAccent[4] = on[1], on[2], on[3], 1.0
+
+    for _, callback in ipairs(accentListeners) do
+        callback()
+    end
 end
 
 function UI.GetAddonAccentColorName(addon)
     return addonAccent[addon] and addon or "accent"
 end
 
--- ─── Backdrop helper ──────────────────────────────────────────────────────────
+--- Whether a colour name resolves to something that moves with the accent.
+--- A name the palette does not know falls back to the accent in Resolve, so it
+--- counts; a colour table is a fixed colour and does not.
+local function FollowsAccent(name)
+    if type(name) ~= "string" then
+        return false
+    end
 
-local BACKDROP = {
-    bgFile   = "Interface\\Buttons\\WHITE8x8",
-    edgeFile = "Interface\\Buttons\\WHITE8x8",
-    edgeSize = 1,
-    insets   = { left = 1, right = 1, top = 1, bottom = 1 },
+    local base = name:gsub("_hover$", ""):gsub("_transparent$", "")
+
+    return ACCENT_DERIVED[base] or addonAccent[base] ~= nil or C[base] == nil
+end
+
+-- ─── Skin helper ──────────────────────────────────────────────────────────────
+--
+-- Rounded corners since 2.0. A backdrop cannot round anything -- its edge file
+-- is tiled along straight sides -- so every surface is two textures instead: a
+-- filled rounded rectangle and a one-pixel ring of the same shape on top of it.
+-- Both are white and nine-sliced, so one file serves every size and every
+-- colour, and recolouring is SetVertexColor rather than a new backdrop table.
+--
+-- The files are generated, not drawn: three radii, each as fill and as ring.
+-- `margin` is how far the corner reaches into the texture, plus one pixel so
+-- the stretched middle starts on a row that is already straight.
+local MEDIA = "Interface\\AddOns\\PriestAssist\\Media\\UI\\"
+
+local ROUND = {
+    [3] = { file = "round-3", margin = 4 },   -- 16x16: tick boxes, tab pills
+    [5] = { file = "round-5", margin = 6 },   -- 32x32: buttons, fields, lists
+    [8] = { file = "round-8", margin = 9 },   -- 32x32: windows
 }
 
-local function StyleFrame(frame, bg, border)
-    if not frame.SetBackdrop then return end
-    frame:SetBackdrop(BACKDROP)
+local function Slice(texture, file, margin)
+    texture:SetAllPoints()
+    texture:SetTexture(MEDIA .. file .. ".tga")
+
+    -- Guarded for the test harness, whose textures answer every call but whose
+    -- Enum table has no slice modes. In the client both exist since 10.2.
+    if texture.SetTextureSliceMargins and Enum and Enum.UITextureSliceMode then
+        texture:SetTextureSliceMargins(margin, margin, margin, margin)
+        texture:SetTextureSliceMode(Enum.UITextureSliceMode.Stretched)
+    end
+end
+
+-- Which frame has which pair of textures. Kept here rather than as a field on
+-- the frame, so nothing outside this file can reach in and nothing here has to
+-- trust what a frame answers for a key it was never given. Weak, so the table
+-- holds no frame alive -- not that anything in WoW ever lets one go.
+local skins = setmetatable({}, { __mode = "k" })
+
+--- Paints a frame as a rounded box. The two textures are created on the first
+--- call and only recoloured after that, so this is cheap enough to call from a
+--- hover handler, which is where most calls come from.
+---
+--- The radius counts on the first call only. Nothing changes its corners later.
+local function StyleFrame(frame, bg, border, radius)
+    local skin = skins[frame]
+
+    if not skin then
+        local shape = ROUND[radius or 5] or ROUND[5]
+
+        skin = {
+            fill = frame:CreateTexture(nil, "BACKGROUND"),
+            edge = frame:CreateTexture(nil, "BORDER"),
+        }
+
+        Slice(skin.fill, shape.file, shape.margin)
+        Slice(skin.edge, shape.file .. "-border", shape.margin)
+
+        skins[frame] = skin
+    end
+
     bg     = bg     or C.bg
     border = border or C.border
-    frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1.0)
-    frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 1.0)
+    skin.fill:SetVertexColor(bg[1], bg[2], bg[3], bg[4] or 1.0)
+    skin.edge:SetVertexColor(border[1], border[2], border[3], border[4] or 1.0)
+end
+
+local CLEAR = { 0, 0, 0, 0 }
+
+--- The same for the tabs, which draw their own boxes and segments. Takes the
+--- names the rest of this file's public functions take, or a colour table.
+--- @param alpha number|nil for the fill only -- "the accent, but faint"
+function UI.SkinFrame(frame, bg, border, radius, alpha)
+    local fill = bg and Resolve(bg) or CLEAR
+
+    if alpha then
+        fill = { fill[1], fill[2], fill[3], alpha }
+    end
+
+    StyleFrame(frame, fill, border and Resolve(border) or CLEAR, radius)
+end
+
+--- A filled circle in one colour: the ring behind the addon icon, the dot in
+--- front of a specialisation's name, the one that marks the active profile.
+--- @param color string|table a palette name or a colour
+function UI.CreateDot(parent, size, color, layer)
+    local dot = parent:CreateTexture(nil, layer or "ARTWORK")
+    dot:SetTexture(MEDIA .. "circle.tga")
+    dot:SetSize(size, size)
+
+    function dot:SetColor(value)
+        local c = Resolve(value)
+        self:SetVertexColor(c[1], c[2], c[3], c[4] or 1.0)
+    end
+
+    dot:SetColor(color or "accent")
+
+    return dot
+end
+
+--- Cuts a texture to a circle. The mask is the same circle the dots are drawn
+--- with; a mask reads its alpha, and outside the file's edges there is none.
+function UI.MakeRound(texture, owner)
+    if not owner.CreateMaskTexture then
+        return
+    end
+
+    local mask = owner:CreateMaskTexture()
+    mask:SetTexture(MEDIA .. "circle.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(texture)
+    texture:AddMaskTexture(mask)
+end
+
+-- The addon's own font since 2.0: Titillium Web Bold, shipped in Media/Fonts
+-- under the SIL Open Font License, whose text sits next to it.
+--
+-- Latin only. The client's default font is a different file per locale for
+-- exactly that reason, so on a client whose language is not written in Latin
+-- script the panel keeps the client's font -- there, spell and specialisation
+-- names arrive in that script and would draw as empty boxes.
+local UI_FONT = "Interface\\AddOns\\PriestAssist\\Media\\Fonts\\TitilliumWeb-Bold.ttf"
+
+local NON_LATIN_LOCALE = { ruRU = true, koKR = true, zhCN = true, zhTW = true }
+
+local function ClientFont()
+    return select(1, GameFontNormal:GetFont())
 end
 
 local function GetFont()
-    return select(1, GameFontNormal:GetFont())
+    if GetLocale and NON_LATIN_LOCALE[GetLocale()] then
+        return ClientFont()
+    end
+
+    return UI_FONT
+end
+
+--- SetFont answers whether it worked, and a font string without a font throws
+--- on the first SetText. The file can be missing for an ordinary reason: the
+--- client only finds files that existed when it started, so an update unpacked
+--- while the game runs has the Lua but not the font until the next restart.
+local function ApplyFont(widget, size, flags)
+    if not widget:SetFont(GetFont(), size, flags) then
+        widget:SetFont(ClientFont(), size, flags)
+    end
 end
 
 -- The client's default fonts carry no Cyrillic glyphs, so a player from a
 -- Russian realm draws as a row of empty boxes on a Western client. The font API
--- has no fallback chain, so the choice has to be made per string: anything
--- outside ASCII switches to Arial Narrow, which does cover Cyrillic and ships
--- with every client. Plain Latin text keeps the panel's own font, so nothing
--- changes for the common case.
+-- has no fallback chain, so the choice has to be made per string: text in a
+-- script the panel's font cannot draw switches to Arial Narrow, which does
+-- cover Cyrillic and ships with every client. Latin text keeps the panel's own
+-- font, so nothing changes for the common case.
 local GLYPH_FALLBACK_FONT = "Fonts\\ARIALN.TTF"
+
+-- "Cannot draw" used to mean any byte outside ASCII, and that caught "Jäger"
+-- and "Zerstörung" too: on a German client a line changed font for the sake of
+-- one umlaut. Latin-1 -- umlauts, accents, the sharp s -- is in the panel's
+-- font and in every font the client ships, and so are the dashes and curly
+-- quotes, so neither counts as foreign. In UTF-8 Latin-1 starts with \194 or
+-- \195 and that punctuation with \226\128; a lead byte from \196 up, once the
+-- punctuation is out of the way, is a script that needs the other font.
+local function NeedsGlyphFallback(text)
+    return text:gsub("\226\128[\128-\191]", ""):find("[\196-\255]") ~= nil
+end
+
+-- Arial Narrow covers Latin and Cyrillic and nothing further east. On a Korean
+-- or Chinese client the names met are written in Hangul or Han, the client's
+-- own font is the one that draws them, and switching away from it is what
+-- would turn them into empty boxes.
+local CLIENT_FONT_DRAWS_NAMES = { koKR = true, zhCN = true, zhTW = true }
+
+--- The panel's font at another size, for a string made elsewhere: the config
+--- panel's title is created by UI.CreateHeaderedFrame at the size every window
+--- uses and is larger there.
+function UI.SetFontSize(widget, size)
+    ApplyFont(widget, size, nil)
+end
 
 function UI.ApplyGlyphFallback(widget, text)
     if not (widget and widget.GetFont and widget.SetFont) then
         return text
     end
 
+    if GetLocale and CLIENT_FONT_DRAWS_NAMES[GetLocale()] then
+        return text
+    end
+
     local font, size, flags = widget:GetFont()
 
-    if type(text) == "string" and text:find("[\128-\255]") then
+    if type(text) == "string" and NeedsGlyphFallback(text) then
         if font ~= GLYPH_FALLBACK_FONT then
             widget.paBaseFont = font
             -- EditBox rejects a nil flags argument, unlike FontString.
@@ -136,16 +354,49 @@ function UI.ApplyGlyphFallback(widget, text)
     return text
 end
 
+-- Somebody who wants to know about every piece of text a widget is built with.
+-- The config panel sets this while it builds its tabs, to index them for the
+-- search, and clears it again. Nil the rest of the time.
+local labelSink = nil
+
+function UI.SetLabelSink(callback)
+    labelSink = callback
+end
+
 local function NewFS(parent, text, color, size, flags, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
-    fs:SetFont(GetFont(), size or 12, flags)
+    ApplyFont(fs, size or 12, flags)
     fs:SetText(L(text) or "")
-    local c = Resolve(color or "text")
-    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1.0)
+
+    if labelSink and type(text) == "string" and text ~= "" then
+        labelSink(L(text), parent)
+    end
+
+    local listening = false
+
+    --- Remembers the name, not the colour, so a string painted in the accent
+    --- can be painted again when the accent changes. The listener is added the
+    --- first time that is needed and repaints whatever name is current by then,
+    --- which is why a string that went from accent back to "text" stays there.
     function fs:SetColor(n)
+        self._color = n
+
         local ct = Resolve(n)
         self:SetTextColor(ct[1], ct[2], ct[3], ct[4] or 1.0)
+
+        if not listening and FollowsAccent(n) then
+            listening = true
+
+            UI.OnAccentChanged(function()
+                if FollowsAccent(self._color) then
+                    self:SetColor(self._color)
+                end
+            end)
+        end
     end
+
+    fs:SetColor(color or "text")
+
     -- For anything that can contain a player name.
     function fs:SetTextSafe(value)
         self:SetText(UI.ApplyGlyphFallback(self, value))
@@ -173,7 +424,11 @@ end
 
 function UI.CreateFontString(parent, text, color, font, layer)
     local size, flags
-    if     font == "FONT_TITLE"  or font == "AF_FONT_TITLE"          then size = 13
+    -- A number is a size. The names cover what the panel had until 2.0; the
+    -- window title, the line under the tabs and the card titles are sizes of
+    -- their own and would each need a name used exactly once.
+    if     type(font) == "number"                                     then size = font
+    elseif font == "FONT_TITLE"  or font == "AF_FONT_TITLE"          then size = 13
     elseif font == "FONT_OUTLINE" or font == "AF_FONT_OUTLINE"        then size, flags = 12, "OUTLINE"
     elseif font == "FONT_SMALL"  or font == "AF_FONT_SMALL"           then size = 11
     elseif font == "FONT_HEADER" or font == "AF_FONT_TOOLTIP_HEADER"  then size, flags = 14, "OUTLINE"
@@ -194,23 +449,36 @@ end
 -- ─── UI.CreateButton ──────────────────────────────────────────────────────────
 
 function UI.CreateButton(parent, text, color, width, height)
-    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width or 120, height or 22)
-    StyleFrame(btn, C.bgWidget, C.border)
 
     btn.text = NewFS(btn, text, "text", 12)
     btn.text:SetPoint("CENTER")
 
-    btn._color    = color or "accent"
-    btn._isTransp = false
+    btn._hovered = false
 
+    -- One place decides what the button looks like, from the two things that
+    -- can differ: whether the mouse is on it, and whether it has a box at all.
+    --
+    -- Hovering used to turn the label into the accent colour. With a rounded
+    -- edge to recolour instead, the label holds still and the outline answers.
+    local function Paint(self)
+        if self._isTransp then
+            StyleFrame(self, self._hovered and C.bgHover or CLEAR, CLEAR)
+        elseif self._hovered then
+            local r, g, b = BaseColor(self._color)
+            StyleFrame(self, C.bgHover, { r, g, b, 1.0 })
+        else
+            StyleFrame(self, C.bgWidget, C.border)
+        end
+    end
+
+    --- "<name>_transparent" is a button without a box until it is hovered:
+    --- the rows of a dropdown list.
     function btn:SetColor(colorName)
         self._color    = colorName
         self._isTransp = type(colorName) == "string" and colorName:find("_transparent$") ~= nil
-        if self._isTransp and self.SetBackdropColor then
-            self:SetBackdropColor(0, 0, 0, 0)
-            self:SetBackdropBorderColor(0, 0, 0, 0)
-        end
+        Paint(self)
     end
 
     function btn:SetOnClick(cb) self:SetScript("OnClick", cb) end
@@ -235,52 +503,73 @@ function UI.CreateButton(parent, text, color, width, height)
     end
 
     btn:SetScript("OnEnter", function(self)
-        StyleFrame(self, C.bgHover, C.border)
-        local r, g, b = BaseColor(self._color)
-        self.text:SetTextColor(r, g, b, 1.0)
+        self._hovered = true
+        Paint(self)
     end)
     btn:SetScript("OnLeave", function(self)
-        if self._isTransp then
-            if self.SetBackdropColor then
-                self:SetBackdropColor(0, 0, 0, 0)
-                self:SetBackdropBorderColor(0, 0, 0, 0)
-            end
-        else
-            StyleFrame(self, C.bgWidget, C.border)
-        end
-        self.text:SetTextColor(C.text[1], C.text[2], C.text[3], 1.0)
+        self._hovered = false
+        Paint(self)
     end)
+
+    -- A button that is hidden while the mouse is on it never gets OnLeave, and
+    -- would come back still lit: every row of a dropdown list, on every pick.
+    btn:SetScript("OnHide", function(self)
+        self._hovered = false
+        Paint(self)
+    end)
+
+    btn:SetColor(color or "accent")
 
     return btn
 end
 
 -- ─── UI.CreateCheckButton ─────────────────────────────────────────────────────
 
-local CHECK_BOX_W     = 14
-local CHECK_LABEL_GAP = 6
+local CHECK_BOX_W     = 18
+local CHECK_LABEL_GAP = 9
 
 function UI.CreateCheckButton(parent, label, onCheck)
     -- Sized to its own label at the end of this function, so the width below is
     -- only what the frame holds until then.
     local container = CreateFrame("Frame", nil, parent)
-    container:SetSize(240, 20)
+    container:SetSize(240, 22)
 
-    local box = CreateFrame("Frame", nil, container, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local box = CreateFrame("Frame", nil, container)
     box:SetSize(CHECK_BOX_W, CHECK_BOX_W)
     box:SetPoint("LEFT", 0, 0)
-    StyleFrame(box, C.bgWidget, C.border)
 
+    -- A tick on a filled box since 2.0; it was a smaller square inside an empty
+    -- one. Still called `fill` and still what checkedTexture points at, since
+    -- "shown means ticked" is what both names promise.
     local fill = box:CreateTexture(nil, "OVERLAY")
     fill:SetPoint("TOPLEFT",     box, "TOPLEFT",     2, -2)
     fill:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -2,  2)
-    fill:SetColorTexture(UI.GetColorRGB("accent", 0.90))
+    fill:SetTexture(MEDIA .. "check.tga")
     fill:Hide()
 
     container.checkedTexture   = fill
     container.highlightTexture = nil
     container._checked         = false
 
-    local lbl = NewFS(container, label, "text", 12)
+    local hovered = false
+
+    -- Ticked, the box is the accent and the tick is whatever reads on it.
+    -- Unticked, it is an empty field whose outline lights up under the mouse.
+    local function Paint()
+        if container._checked then
+            StyleFrame(box, C.accentFill, C.accentFill, 3)
+            fill:SetVertexColor(C.onAccent[1], C.onAccent[2], C.onAccent[3], 1.0)
+            fill:Show()
+        else
+            StyleFrame(box, C.bgInput, hovered and Resolve("accent") or C.border, 3)
+            fill:Hide()
+        end
+    end
+
+    Paint()
+    UI.OnAccentChanged(Paint)
+
+    local lbl = NewFS(container, label, "text", 13)
     lbl:SetPoint("LEFT", box, "RIGHT", CHECK_LABEL_GAP, 0)
     lbl:SetJustifyH("LEFT")
     container.label = lbl
@@ -299,7 +588,7 @@ function UI.CreateCheckButton(parent, label, onCheck)
 
     local function Apply(v)
         container._checked = v
-        if v then fill:Show() else fill:Hide() end
+        Paint()
     end
 
     function container:SetChecked(v) Apply(v and true or false) end
@@ -348,7 +637,8 @@ function UI.CreateCheckButton(parent, label, onCheck)
         if onCheck then onCheck(s) end
     end)
     hit:SetScript("OnEnter", function()
-        StyleFrame(box, C.bgHover, C.border)
+        hovered = true
+        Paint()
 
         -- Hooking would mean one more handler per call; the check is cheaper.
         if container._tooltipSpell and GameTooltip and GameTooltip.SetSpellByID then
@@ -362,7 +652,8 @@ function UI.CreateCheckButton(parent, label, onCheck)
         end
     end)
     hit:SetScript("OnLeave", function()
-        StyleFrame(box, C.bgWidget, C.border)
+        hovered = false
+        Paint()
 
         if GameTooltip then
             GameTooltip:Hide()
@@ -374,9 +665,7 @@ function UI.CreateCheckButton(parent, label, onCheck)
         self._tooltipSpell = spellID
     end
 
-    container:HookScript("OnShow", function()
-        if container._checked then fill:Show() else fill:Hide() end
-    end)
+    container:HookScript("OnShow", Paint)
 
     container:FitToLabel()
 
@@ -398,49 +687,59 @@ function UI.CreateSlider(parent, text, width, low, high, step, isPercentage, sho
     sl.track = sl:CreateTexture(nil, "BACKGROUND")
     sl.track:SetPoint("LEFT",  0, 0)
     sl.track:SetPoint("RIGHT", 0, 0)
-    sl.track:SetHeight(3)
-    sl.track:SetColorTexture(C.bgWidget[1], C.bgWidget[2], C.bgWidget[3], 1.0)
+    sl.track:SetHeight(5)
+    sl.track:SetColorTexture(C.bgInput[1], C.bgInput[2], C.bgInput[3], 1.0)
 
-    -- Filled portion (left of thumb)
+    -- Filled portion (left of thumb). Solid since 2.0: at the 5% it used to
+    -- have, the bar said nothing about where the value sits.
     sl.highlight = sl:CreateTexture(nil, "ARTWORK")
     sl.highlight:SetPoint("LEFT", 0, 0)
-    sl.highlight:SetHeight(3)
-    sl.highlight:SetColorTexture(UI.GetColorRGB("accent", 0.05))
+    sl.highlight:SetHeight(5)
     sl.highlight.SetColor = function(self, color)
         local ct = type(color) == "table" and color or Resolve(color)
         self:SetColorTexture(ct[1], ct[2], ct[3], ct[4] or 1.0)
     end
 
-    -- Thumb (visual only)
-    sl.thumb = CreateFrame("Frame", nil, sl, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    sl.thumb:SetSize(10, 14)
-    StyleFrame(sl.thumb, UI.GetColorTable("accent", 0.7), C.black)
-    sl.thumb.SetColor = function(self, color)
+    local function PaintHighlight()
+        sl.highlight:SetColor("accent")
+    end
+
+    PaintHighlight()
+    UI.OnAccentChanged(PaintHighlight)
+
+    -- Thumb (visual only). A white disc on every accent: the filled bar
+    -- already carries the colour, and white is the one thing that shows on all
+    -- four of them.
+    sl.thumb = CreateFrame("Frame", nil, sl)
+    sl.thumb:SetSize(16, 16)
+
+    local disc = sl.thumb:CreateTexture(nil, "OVERLAY")
+    disc:SetAllPoints()
+    disc:SetTexture(MEDIA .. "circle.tga")
+
+    sl.thumb.SetColor = function(_, color)
         local ct = type(color) == "table" and color or Resolve(color)
-        StyleFrame(self, ct, C.black)
+        disc:SetVertexColor(ct[1], ct[2], ct[3], ct[4] or 1.0)
     end
 
-    sl.thumbBG2 = sl:CreateTexture(nil, "ARTWORK")
-    sl.thumbBG2:SetSize(14, 18)
-    sl.thumbBG2:SetColorTexture(UI.GetColorRGB("accent", 0.25))
-    sl.thumbBG2.SetColor = function(self, color)
-        local ct = type(color) == "table" and color or Resolve(color)
-        self:SetColorTexture(ct[1], ct[2], ct[3], ct[4] or 1.0)
-    end
+    -- Label left and value right, on one line above the bar. The value sits
+    -- in a small field of its own, which is what tells it apart from a label.
+    --
+    -- The two range ends that stood under the bar until 2.0 are gone, and
+    -- `showLowHighText` with them: callers still pass it, nothing reads it.
+    -- The thumb's position says where in the range the value is, and the
+    -- field says what it is.
+    local valueBox = CreateFrame("Frame", nil, sl)
+    valueBox:SetSize(46, 22)
+    valueBox:SetPoint("BOTTOMRIGHT", sl, "TOPRIGHT", 0, 5)
+    StyleFrame(valueBox, C.bgInput, C.border, 5)
 
-    -- Labels
-    sl.label = UI.CreateFontString(sl, text or "", "accent", "FONT_TITLE")
-    sl.label:SetPoint("BOTTOM", sl, "TOP", 0, 8)
+    sl.valueText = NewFS(valueBox, "", "text", 12)
+    sl.valueText:SetPoint("CENTER", 0, 0)
 
-    sl.valueText = NewFS(sl, "", "text", 11)
-    sl.valueText:SetPoint("TOP", sl, "BOTTOM", 0, -5)
-
-    if showLowHighText then
-        sl.lowText  = NewFS(sl, tostring(low),  "textDim", 10)
-        sl.lowText:SetPoint("TOPLEFT",  sl, "BOTTOMLEFT",  0, -2)
-        sl.highText = NewFS(sl, tostring(high), "textDim", 10)
-        sl.highText:SetPoint("TOPRIGHT", sl, "BOTTOMRIGHT", 0, -2)
-    end
+    -- White since 2.0, like the label above a dropdown. Both were the accent.
+    sl.label = UI.CreateFontString(sl, text or "", "text", "FONT_TITLE")
+    sl.label:SetPoint("LEFT", sl, "TOPLEFT", 0, 16)
 
     local function UpdateVisual(v)
         local frac = (high > low) and ((v - low) / (high - low)) or 0
@@ -448,8 +747,6 @@ function UI.CreateSlider(parent, text, width, low, high, step, isPercentage, sho
         sl.highlight:SetWidth(math.max(0, px))
         sl.thumb:ClearAllPoints()
         sl.thumb:SetPoint("CENTER", sl, "LEFT", px, 0)
-        sl.thumbBG2:ClearAllPoints()
-        sl.thumbBG2:SetPoint("CENTER", sl.thumb, "CENTER")
         sl.valueText:SetText(isPercentage and string.format("%d%%", v) or tostring(v))
     end
 
@@ -515,7 +812,7 @@ end
 -- ─── UI.CreateDropdown ────────────────────────────────────────────────────────
 
 function UI.CreateDropdown(parent, width, maxSlots)
-    local dd = UI.CreateFrame(parent, nil, width or 300, 22)
+    local dd = UI.CreateFrame(parent, nil, width or 300, 28)
     dd.maxSlots     = maxSlots or 8
     dd.items        = {}
     dd.offset       = 0
@@ -530,11 +827,11 @@ function UI.CreateDropdown(parent, width, maxSlots)
     -- looks like it worked until you open the list. The spec selector needs a
     -- width that follows its labels, and the dropdown beside it has to give
     -- that width back.
-    dd.button = UI.CreateButton(dd, "", "accent_hover", width or 300, 22)
+    dd.button = UI.CreateButton(dd, "", "accent_hover", width or 300, 28)
     dd.button:SetPoint("TOPLEFT", 0, 0)
     dd.button:SetPoint("TOPRIGHT", 0, 0)
     dd.button.text:ClearAllPoints()
-    dd.button.text:SetPoint("LEFT", 8, 0)
+    dd.button.text:SetPoint("LEFT", 10, 0)
     dd.button.text:SetJustifyH("LEFT")
 
     do
@@ -543,18 +840,17 @@ function UI.CreateDropdown(parent, width, maxSlots)
         local XO  = AS * math.cos(ANG) * 0.5  -- ~2.47
         dd.arrowA = dd.button:CreateTexture(nil, "OVERLAY")
         dd.arrowA:SetSize(AS, 1.5)
-        dd.arrowA:SetPoint("CENTER", dd.button, "RIGHT", -10 - XO, 0)
+        dd.arrowA:SetPoint("CENTER", dd.button, "RIGHT", -12 - XO, 0)
         dd.arrowA:SetColorTexture(C.textDim[1], C.textDim[2], C.textDim[3], 1.0)
         dd.arrowA:SetRotation(-ANG)
         dd.arrowB = dd.button:CreateTexture(nil, "OVERLAY")
         dd.arrowB:SetSize(AS, 1.5)
-        dd.arrowB:SetPoint("CENTER", dd.button, "RIGHT", -10 + XO, 0)
+        dd.arrowB:SetPoint("CENTER", dd.button, "RIGHT", -12 + XO, 0)
         dd.arrowB:SetColorTexture(C.textDim[1], C.textDim[2], C.textDim[3], 1.0)
         dd.arrowB:SetRotation(ANG)
     end
 
-    dd.list = UI.CreateFrame(UIParent, nil, width or 300, dd.maxSlots * 22 + 4,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    dd.list = UI.CreateFrame(UIParent, nil, width or 300, dd.maxSlots * 22 + 4)
     dd.list:SetFrameStrata("TOOLTIP")
     dd.list:SetClampedToScreen(true)
 
@@ -564,7 +860,9 @@ function UI.CreateDropdown(parent, width, maxSlots)
     -- the world behind it.
     dd.list:EnableMouse(true)
 
-    StyleFrame(dd.list, C.bg, C.border)
+    -- Opaque, unlike the window: the list hangs over whatever is below the
+    -- dropdown, and 2% of somebody else's label showing through reads as dirt.
+    StyleFrame(dd.list, C.bgPanel, C.border)
     dd.list:Hide()
 
     dd.buttons = {}
@@ -595,11 +893,6 @@ function UI.CreateDropdown(parent, width, maxSlots)
         itemBtn.text:ClearAllPoints()
         itemBtn.text:SetPoint("LEFT", 8, 0)
         itemBtn.text:SetJustifyH("LEFT")
-        if itemBtn.SetBackdropColor then
-            itemBtn:SetBackdropColor(0, 0, 0, 0)
-            itemBtn:SetBackdropBorderColor(0, 0, 0, 0)
-        end
-        itemBtn._isTransp = true
 
         itemBtn:SetOnClick(function(self)
             local value = self.itemValue
@@ -628,7 +921,7 @@ function UI.CreateDropdown(parent, width, maxSlots)
     function dd:SetLabel(text, colorName)
         if not self.label then
             self.label = UI.CreateFontString(self, text or "", colorName or "text", "FONT_TITLE")
-            self.label:SetPoint("BOTTOMLEFT", self.button, "TOPLEFT", 0, 6)
+            self.label:SetPoint("BOTTOMLEFT", self.button, "TOPLEFT", 0, 7)
         end
         self.label:SetText(L(text) or "")
         self.label:SetColor(colorName or "text")
@@ -686,9 +979,9 @@ end
 -- Commits on focus loss (Escape clears focus); Enter inserts a newline.
 
 function UI.CreateEditBox(parent, width, height)
-    local container = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local container = CreateFrame("Frame", nil, parent)
     container:SetSize(width or 200, height or 100)
-    StyleFrame(container, C.bgWidget, C.border)
+    StyleFrame(container, C.bgInput, C.border)
 
     container._accent = "accent"
 
@@ -705,7 +998,7 @@ function UI.CreateEditBox(parent, width, height)
     editBox:SetMultiLine(true)
     editBox:SetAutoFocus(false)
     -- EditBox:SetFont rejects a nil flags argument, unlike FontString:SetFont.
-    editBox:SetFont(GetFont(), 12, "")
+    ApplyFont(editBox, 12, "")
     editBox:SetTextColor(C.text[1], C.text[2], C.text[3], 1.0)
     editBox:SetJustifyH("LEFT")
     editBox:SetJustifyV("TOP")
@@ -746,13 +1039,11 @@ function UI.CreateEditBox(parent, width, height)
 
     editBox:SetScript("OnEditFocusGained", function()
         local r, g, b = BaseColor(container._accent)
-        if container.SetBackdropBorderColor then
-            container:SetBackdropBorderColor(r, g, b, 1.0)
-        end
+        StyleFrame(container, C.bgInput, { r, g, b, 1.0 })
     end)
 
     editBox:SetScript("OnEditFocusLost", function(self)
-        StyleFrame(container, C.bgWidget, C.border)
+        StyleFrame(container, C.bgInput, C.border)
         if container._onCommit then
             container._onCommit(self:GetText())
         end
@@ -807,24 +1098,117 @@ function UI.CreateEditBox(parent, width, height)
     return container
 end
 
+-- ─── UI.CreateSearchBox ───────────────────────────────────────────────────────
+-- One line you type into, with a hint while it is empty and a cross to empty
+-- it again. Reports on every keystroke: a search is a filter, not a form.
+
+function UI.CreateSearchBox(parent, width, height, placeholder)
+    local container = CreateFrame("Frame", nil, parent)
+    container:SetSize(width or 200, height or 22)
+    StyleFrame(container, C.bgWidget, C.border)
+
+    local editBox = CreateFrame("EditBox", nil, container)
+    editBox:SetPoint("TOPLEFT",     container, "TOPLEFT",      8, -1)
+    editBox:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -22, 1)
+    editBox:SetAutoFocus(false)
+    ApplyFont(editBox, 12, "")
+    editBox:SetTextColor(C.text[1], C.text[2], C.text[3], 1.0)
+    editBox:SetTextInsets(0, 0, 0, 0)
+    container.editBox = editBox
+
+    local hint = NewFS(container, placeholder or "Search...", "textDim", 12)
+    hint:SetPoint("LEFT", container, "LEFT", 8, 0)
+
+    -- The cross, drawn the way the window's close button is.
+    local clear = CreateFrame("Button", nil, container)
+    clear:SetSize(18, 18)
+    clear:SetPoint("RIGHT", container, "RIGHT", -2, 0)
+    clear:Hide()
+
+    for _, angle in ipairs({ math.pi / 4, -math.pi / 4 }) do
+        local line = clear:CreateTexture(nil, "OVERLAY")
+        line:SetSize(8, 1.5)
+        line:SetPoint("CENTER", clear, "CENTER", 0, 0)
+        line:SetColorTexture(C.textDim[1], C.textDim[2], C.textDim[3], 1.0)
+        line:SetRotation(angle)
+    end
+
+    local function Changed(text)
+        hint:SetShown(text == "")
+        clear:SetShown(text ~= "")
+
+        if container._onChanged then
+            container._onChanged(text)
+        end
+    end
+
+    --- Also for a caller: SetText on an edit box fires OnTextChanged in the
+    --- client, so this would run twice there, and Changed is written so that
+    --- twice is the same as once.
+    function container:SetText(text)
+        editBox:SetText(text or "")
+        Changed(text or "")
+    end
+
+    function container:GetText()
+        return editBox:GetText() or ""
+    end
+
+    function container:ClearFocus()
+        editBox:ClearFocus()
+    end
+
+    function container:SetOnTextChanged(callback)
+        self._onChanged = callback
+    end
+
+    clear:SetScript("OnClick", function()
+        container:SetText("")
+        editBox:ClearFocus()
+    end)
+
+    editBox:SetScript("OnTextChanged", function(self)
+        Changed(self:GetText() or "")
+    end)
+
+    -- Escape empties the field first and only then lets go of it, so one
+    -- press takes you back to the tab you were on.
+    editBox:SetScript("OnEscapePressed", function(self)
+        container:SetText("")
+        self:ClearFocus()
+    end)
+    editBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+    editBox:SetScript("OnEditFocusGained", function()
+        local r, g, b = BaseColor("accent")
+        StyleFrame(container, C.bgWidget, { r, g, b, 1.0 })
+    end)
+    editBox:SetScript("OnEditFocusLost", function()
+        StyleFrame(container, C.bgWidget, C.border)
+    end)
+
+    container:EnableMouse(true)
+    container:SetScript("OnMouseDown", function() editBox:SetFocus() end)
+
+    return container
+end
+
 -- ─── UI.CreateNotice ──────────────────────────────────────────────────────────
 -- Boxed warning with an icon and one or more coloured lines. The height follows
 -- the lines actually shown, so hiding one shrinks the box instead of leaving a
 -- gap. Callers re-anchor whatever sits below it.
 
 function UI.CreateNotice(parent, width, iconPath)
-    local box = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local box = CreateFrame("Frame", nil, parent)
     box:SetSize(width or 200, 40)
 
     local PAD = 10
     local ICON = 16
     local GAP = 8
 
-    if box.SetBackdrop then
-        box:SetBackdrop(BACKDROP)
-        box:SetBackdropColor(C.gold[1] * 0.12, C.gold[2] * 0.10, 0.04, 0.55)
-        box:SetBackdropBorderColor(C.gold[1], C.gold[2], C.gold[3], 0.55)
-    end
+    StyleFrame(box,
+        { C.gold[1] * 0.12, C.gold[2] * 0.10, 0.04, 0.55 },
+        { C.gold[1], C.gold[2], C.gold[3], 0.55 })
 
     box.icon = box:CreateTexture(nil, "ARTWORK")
     box.icon:SetSize(ICON, ICON)
@@ -888,9 +1272,9 @@ end
 --- @param multiline boolean several lines, selected as one block -- for an
 ---        example somebody is meant to paste somewhere else in full
 function UI.CreateCopyBox(parent, width, height, multiline)
-    local container = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local container = CreateFrame("Frame", nil, parent)
     container:SetSize(width or 200, height or 24)
-    StyleFrame(container, C.bgWidget, C.border)
+    StyleFrame(container, C.bgInput, C.border)
 
     container._value = ""
 
@@ -903,7 +1287,7 @@ function UI.CreateCopyBox(parent, width, height, multiline)
         editBox:SetMultiLine(true)
     end
 
-    editBox:SetFont(GetFont(), 12, "")
+    ApplyFont(editBox, 12, "")
     editBox:SetTextColor(C.text[1], C.text[2], C.text[3], 1.0)
     editBox:SetTextInsets(0, 0, 0, 0)
 
@@ -949,8 +1333,7 @@ end
 function UI.CreateHeaderedFrame(parent, name, title, width, height, frameStrata, frameLevel)
     local TITLE_H = 34
 
-    local frame = CreateFrame("Frame", name, parent or UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local frame = CreateFrame("Frame", name, parent or UIParent)
     frame:SetSize(width or 460, height or 700)
     frame:SetFrameStrata(frameStrata or "DIALOG")
     frame:SetFrameLevel(frameLevel or 10)
@@ -968,29 +1351,21 @@ function UI.CreateHeaderedFrame(parent, name, title, width, height, frameStrata,
     -- click to arrive in the first place.
     frame:EnableMouse(true)
 
-    StyleFrame(frame, C.bg, C.border)
+    StyleFrame(frame, C.bg, C.border, 8)
 
-    -- Title bar background
-    local titleBg = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
-    titleBg:SetPoint("TOPLEFT",  frame, "TOPLEFT",  1, -1)
-    titleBg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
-    titleBg:SetHeight(TITLE_H)
-    titleBg:SetColorTexture(C.bgPanel[1], C.bgPanel[2], C.bgPanel[3], C.bgPanel[4])
-
-    -- 2px accent stripe at very top
-    local accentLine = frame:CreateTexture(nil, "OVERLAY")
-    accentLine:SetPoint("TOPLEFT",  frame, "TOPLEFT",  1, -1)
-    accentLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
-    accentLine:SetHeight(2)
-    accentLine:SetColorTexture(UI.GetColorRGB("accent"))
-    frame._accentLine = accentLine
-
-    -- 1px separator below title bar
-    local sep = frame:CreateTexture(nil, "OVERLAY")
+    -- The title bar had its own lighter background and a 2px accent stripe
+    -- along the top edge until 2.0. Both were rectangles, and a rectangle drawn
+    -- into the corner of a rounded window pokes out of it. The bar is now the
+    -- window's own surface, and what separates it is the line below.
+    --
+    -- Kept on the frame so a window with its own strip directly under the
+    -- title -- the config panel and its tabs -- can hide it.
+    local sep = frame:CreateTexture(nil, "ARTWORK")
     sep:SetPoint("TOPLEFT",  frame, "TOPLEFT",  1, -(TITLE_H + 1))
     sep:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -(TITLE_H + 1))
     sep:SetHeight(1)
     sep:SetColorTexture(C.separator[1], C.separator[2], C.separator[3], 1.0)
+    frame.titleSeparator = sep
 
     -- Addon icon, left of the title. The title sits at x=36 and always has, so
     -- the gap was already there -- it just had nothing in it on every window
@@ -999,17 +1374,17 @@ function UI.CreateHeaderedFrame(parent, name, title, width, height, frameStrata,
     -- ns.ADDON_ICON_PATH comes from Data.lua, which loads after this file. That
     -- is fine: nothing here runs at load, only when a window is created.
     local icon = frame:CreateTexture(nil, "OVERLAY")
-    icon:SetSize(18, 18)
-    icon:SetPoint("LEFT", frame, "TOPLEFT", 10, -(TITLE_H / 2) - 1)
+    icon:SetSize(20, 20)
+    icon:SetPoint("LEFT", frame, "TOPLEFT", 11, -(TITLE_H / 2) - 1)
     icon:SetTexture(ns.ADDON_ICON_PATH)
     frame.icon = icon
 
-    -- Title text
+    -- Title text. White and two sizes up since 2.0; it was the accent colour.
     local titleFS = frame:CreateFontString(nil, "OVERLAY")
-    titleFS:SetFont(GetFont(), 13, nil)
+    ApplyFont(titleFS, 15, nil)
     titleFS:SetText(title or "")
-    titleFS:SetTextColor(UI.GetColorRGB("accent"))
-    titleFS:SetPoint("LEFT", frame, "TOPLEFT", 36, -(TITLE_H / 2) - 1)
+    titleFS:SetTextColor(C.text[1], C.text[2], C.text[3], 1.0)
+    titleFS:SetPoint("LEFT", frame, "TOPLEFT", 39, -(TITLE_H / 2) - 1)
     frame.title  = titleFS
     frame.header = frame
 
@@ -1026,15 +1401,19 @@ function UI.CreateHeaderedFrame(parent, name, title, width, height, frameStrata,
     dragHandle:SetScript("OnMouseUp", function()
         frame:StopMovingOrSizing()
     end)
+    -- On the frame for a window whose title bar is not TITLE_H high.
+    frame.dragHandle = dragHandle
 
-    -- Close button: two crossed texture lines (font-independent)
+    -- Close button: two crossed texture lines (font-independent), on a box
+    -- that only appears under the mouse.
     local closeBtn = CreateFrame("Button", nil, frame)
-    closeBtn:SetSize(TITLE_H, TITLE_H)
-    closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+    closeBtn:SetSize(24, 24)
+    closeBtn:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -6)
     closeBtn:EnableMouse(true)
     closeBtn:SetFrameLevel((frame:GetFrameLevel() or 10) + 2)
+    StyleFrame(closeBtn, CLEAR, CLEAR)
 
-    local XS = 9
+    local XS = 10
     local xl1 = closeBtn:CreateTexture(nil, "OVERLAY")
     xl1:SetSize(XS, 1.5)
     xl1:SetPoint("CENTER", closeBtn, "CENTER", 0, 0)
@@ -1048,20 +1427,22 @@ function UI.CreateHeaderedFrame(parent, name, title, width, height, frameStrata,
     xl2:SetRotation(-math.pi / 4)
 
     local xLines = { xl1, xl2 }
-    closeBtn:SetScript("OnEnter", function()
+    closeBtn:SetScript("OnEnter", function(self)
+        StyleFrame(self, C.bgHover, CLEAR)
         for _, t in ipairs(xLines) do t:SetColorTexture(1.0, 0.35, 0.35, 1.0) end
     end)
-    closeBtn:SetScript("OnLeave", function()
+    closeBtn:SetScript("OnLeave", function(self)
+        StyleFrame(self, CLEAR, CLEAR)
         for _, t in ipairs(xLines) do t:SetColorTexture(C.textDim[1], C.textDim[2], C.textDim[3], 1.0) end
     end)
     closeBtn:SetScript("OnClick", function() frame:Hide() end)
     frame.close = closeBtn
 
-    function frame:SetTitleColor(colorName)
-        local r, g, b, a = UI.GetColorRGB(colorName)
-        self.title:SetTextColor(r, g, b, a)
-        self._accentLine:SetColorTexture(r, g, b, a)
-    end
+    -- frame:SetTitleColor went with 2.0. It painted the title and the stripe
+    -- above it in the theme colour; the stripe is gone, and the title is the
+    -- palette's text colour on every window. With an accent that follows the
+    -- specialisation, a title in it would make the same window gold on one
+    -- character and cyan on the next.
 
     function frame:SetTitleBackgroundColor(_) end
 

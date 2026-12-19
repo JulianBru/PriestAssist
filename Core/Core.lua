@@ -208,6 +208,10 @@ eventFrame:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
 -- the macro's body follows whichever is taken -- so a loadout change has to
 -- rewrite it. Nothing else here cares about talents.
 eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
+-- The panel's accent follows the specialisation since 2.0. Fires for everyone
+-- in the group, not only for you; ApplyThemeAccent asks about your own and does
+-- nothing when the answer has not changed, so no filter is needed here.
+eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 -- MRT offers no "note changed" event, so re-read on the moments where a raid
 -- lead would have just edited it. The text is compared before anything happens.
 eventFrame:RegisterEvent("READY_CHECK")
@@ -285,6 +289,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         return
     end
 
+    if event == "PLAYER_SPECIALIZATION_CHANGED" then
+        ns.ApplyThemeAccent()
+
+        -- The settings window names the specialisation in its title bar. Only
+        -- defined once that window has been built.
+        if ns.UpdateConfigSpec then
+            ns.UpdateConfigSpec()
+        end
+
+        return
+    end
+
     -- Only used to stay quiet during a pull. ENCOUNTER_END also fires on a wipe.
     if event == "ENCOUNTER_END" then
         state.inEncounter = false
@@ -299,7 +315,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         -- text meets a widget and never again afterwards.
         ns.ApplyLocale()
         ns.ApplyBindingNames()
-        ns.ApplyVoidTheme()
+        ns.ApplyThemeAccent()
         ns.CreateReminderFrame()
         ns.CreateConfigPanel()
         ns.CreateMinimapButton()
@@ -459,6 +475,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     -- arg1 and arg2 mean nothing.
     if event == "PLAYER_ENTERING_WORLD" then
         ns.ClearAssignmentForNewSession(arg1, arg2)
+
+        -- Again, because PLAYER_LOGIN can be too early for the client to know
+        -- your specialisation. Then the panel was built white, and this is
+        -- where it gets its colour.
+        ns.ApplyThemeAccent()
     end
 
     -- PLAYER_ENTERING_WORLD fires after every loading screen, so hearthing out

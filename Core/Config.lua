@@ -22,7 +22,12 @@ local configControls = frames.configControls
 -- them, so nothing wider can appear -- in English. A locale whose translation
 -- runs longer would clip again, and the fix then is the racial's icon alone
 -- with the name in the tooltip, which it already has.
-local W          = 670
+--
+-- 960 since 2.0. The tabs are laid out as cards in two columns now, and a
+-- column has to hold the longest checkbox label on the General tab with the
+-- card's padding around it. Wider and lower rather than narrower and taller:
+-- the old panel was within a few rows of the screen height at a UI scale of 1.
+local W          = 960
 -- Raised in 1.2: the Macro tab gained the profile selector and the announce
 -- checkbox, which left the text field without usable height at 490.
 -- Raised again in 1.6 for the current-target preview, then brought back down
@@ -31,18 +36,39 @@ local W          = 670
 -- tab the potion ordering checkbox, and both were already within a few pixels
 -- of the footer. Two rows is 32px, so that is what the window grew by rather
 -- than squeezing the macro text field a second time.
-local H          = 672
-local HEADER_END = 37   -- y-offset where header ends (px from panel top)
-local TAB_H      = 28
-local FOOTER_H   = 46
-local PAD        = 14
+-- 728 in 2.0, where the window also went from 670 to 960 wide. The title bar,
+-- the tab strip and the footer are each taller than they were, and the line
+-- that says what a tab's settings apply to is new; together that is 60 more
+-- than the old chrome before a tab has drawn anything. The Macro tab decides
+-- the rest: three macro rows with the Voidform warning under them, and the
+-- two cards below.
+local H          = 728
+local HEADER_END = 52   -- y-offset where header ends (px from panel top)
+local TAB_H      = 34
+-- The line under the tabs: "All profiles", "Profile: Raid / Shadow", or how
+-- many cards a search found.
+local SCOPE_H    = 32
+local FOOTER_H   = 52
+local PAD        = 16
 -- The comment here read "488px" until 1.10, which was the answer for a panel
 -- 518 wide. Everything since has been reasoned against a number that was two
 -- window widths out of date.
-local CONTENT_W  = W - 2 - PAD * 2   -- 640px
+local CONTENT_W  = W - 2 - PAD * 2   -- 926px
+
+-- Cards. Two to a row with COL_GAP between them, or one across the whole
+-- content; CARD_PAD is what a card keeps free around what it holds.
+local COL_GAP    = 14
+local CARD_PAD   = 14
+local COL_W      = (CONTENT_W - COL_GAP) / 2   -- 456px
+-- Above the title a card keeps a little less free than at its sides: the
+-- title's own height already reads as space.
+local CARD_TOP   = CARD_PAD - 2
+-- Between two rows in a card, and what a row adds for the text a widget draws
+-- above its own frame. See card:Row.
+local ROW_GAPS   = { plain = 12, label = 33, slider = 40 }
 
 -- y-offset of content frames from panel TOPLEFT
-local CONTENT_Y = -(HEADER_END + TAB_H + 1 + PAD)   -- -80
+local CONTENT_Y = -(HEADER_END + TAB_H + SCOPE_H + 12)   -- -130
 
 -- ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -75,6 +101,13 @@ local function SetPreviewIcon(texture, specIcon, classFile)
     texture:SetTexCoord(unpack(SPELL_ICON_TRIM))
 end
 
+--- A short bar in the accent colour, the section's name, and a line to the
+--- right edge.
+---
+--- The name was upper-cased until 2.0, and the locale file is keyed that way
+--- because of it: L["GENERAL"] = "Allgemein". The key is still built the same
+--- way, so no translation moved. What changed is what an untranslated header
+--- shows: the text as the tab wrote it, "General", not the key.
 local function SectionHeader(parent, text, anchorTo, offsetY)
     local f = CreateFrame("Frame", nil, parent)
     f:SetHeight(14)
@@ -86,17 +119,227 @@ local function SectionHeader(parent, text, anchorTo, offsetY)
         f:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
     end
 
-    local lbl = UI.CreateFontString(f, (text or ""):upper(), "text", "FONT_SMALL")
-    lbl:SetPoint("LEFT", 0, 0)
+    local key = (text or ""):upper()
+    local shown = ns.L and ns.L(key) or key
+
+    if shown == key then
+        shown = text or ""
+    end
+
+    local bar = f:CreateTexture(nil, "ARTWORK")
+    bar:SetSize(3, 12)
+    bar:SetPoint("LEFT", 0, 0)
+
+    local function PaintBar()
+        bar:SetColorTexture(UI.GetColorRGB("accent"))
+    end
+
+    PaintBar()
+    UI.OnAccentChanged(PaintBar)
+
+    local lbl = UI.CreateFontString(f, shown, "text", "FONT_TITLE")
+    lbl:SetPoint("LEFT", bar, "RIGHT", 7, 0)
 
     local r, g, b = UI.GetColorRGB("separator")
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetHeight(1)
-    line:SetPoint("LEFT",  lbl,  "RIGHT", 6, 0)
+    line:SetPoint("LEFT",  lbl,  "RIGHT", 8, 0)
     line:SetPoint("RIGHT", f,    "RIGHT", 0, 0)
     line:SetColorTexture(r, g, b, 0.8)
 
     return f
+end
+
+--- A header's text: the section name through the catalogue, see SectionHeader.
+local function HeaderText(text)
+    local key = (text or ""):upper()
+    local shown = ns.L and ns.L(key) or key
+
+    if shown == key then
+        shown = text or ""
+    end
+
+    return shown
+end
+
+-- Every card of every tab in build order, for the search, and the tab being
+-- built while its Build runs, so a card knows where it lives.
+local cards = {}
+local cardOf = {}
+local buildingTab = nil
+
+--- A titled box that is as tall as what is put into it.
+---
+--- Two frames, and the split is the point. `card.head` is the title row; it is
+--- what the card is positioned by and what everything inside anchors to. The
+--- card itself is the box, and it is anchored *to* the head and to the last
+--- thing inside. Were the box positioned and the contents anchored to it, its
+--- bottom edge would depend on a widget that depends on the box, and the client
+--- refuses that with "cannot anchor to a region dependent on it".
+---
+--- Widgets are parented to the card and anchored to card.head. Parented, so
+--- the search can lift a whole card out of its tab by moving one frame.
+---
+--- opts.column  1 or 2 for half width, nil for the full content width
+--- opts.below   the card this one sits under; nil for the top of the tab
+--- opts.info    function, for an "Info" button at the right end of the title
+local function Card(parent, title, opts)
+    opts = opts or {}
+
+    local outer = opts.column and COL_W or CONTENT_W
+    local inner = outer - CARD_PAD * 2
+
+    local card = CreateFrame("Frame", nil, parent)
+    UI.SkinFrame(card, "bgPanel", "separator", 8)
+
+    -- The title row and the line under it. 18 for the title, 8 clear, and the
+    -- line on the last pixel -- so whatever is anchored to the head's bottom
+    -- edge starts below the line without knowing there is one.
+    local head = CreateFrame("Frame", nil, card)
+    head:SetSize(inner, 27)
+
+    card.head = head
+    card.width = inner
+    card.outer = outer
+    card.homeX = (opts.column == 2) and (COL_W + COL_GAP) or 0
+    card.x = card.homeX
+    card.homeParent = parent
+    card.homeBelow = opts.below or false
+    card.tab = buildingTab
+    card.words = { HeaderText(title):lower() }
+
+    card:SetPoint("TOPLEFT",  head, "TOPLEFT",  -CARD_PAD, CARD_TOP)
+    card:SetPoint("TOPRIGHT", head, "TOPRIGHT",  CARD_PAD, CARD_TOP)
+
+    local bar = head:CreateTexture(nil, "ARTWORK")
+    bar:SetSize(4, 16)
+    bar:SetPoint("TOPLEFT", head, "TOPLEFT", 0, -1)
+
+    local function PaintBar()
+        bar:SetColorTexture(UI.GetColorRGB("accent"))
+    end
+
+    PaintBar()
+    UI.OnAccentChanged(PaintBar)
+
+    card.label = UI.CreateFontString(head, HeaderText(title), "text", 14)
+    card.label:SetPoint("LEFT", bar, "RIGHT", 8, 0)
+
+    do
+        local r, g, b = UI.GetColorRGB("separator")
+        local line = head:CreateTexture(nil, "ARTWORK")
+        line:SetHeight(1)
+        line:SetPoint("BOTTOMLEFT",  head, "BOTTOMLEFT",  0, 0)
+        line:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", 0, 0)
+        line:SetColorTexture(r, g, b, 1)
+    end
+
+    if opts.info then
+        card.info = UI.CreateButton(head, "Info", ns.GetThemeAccentName(), 64, 22)
+        card.info:SetIcon(ns.INFO_ICON_PATH, 14)
+        card.info:SetPoint("RIGHT", head, "TOPRIGHT", 0, -9)
+        card.info:SetOnClick(opts.info)
+    end
+
+    -- Which tab the card is from, in a small outlined box at the right end of
+    -- the title. Only shown among search results, where cards from several
+    -- tabs sit side by side.
+    local tag = CreateFrame("Frame", nil, head)
+    tag:SetHeight(18)
+    tag:Hide()
+    tag.text = UI.CreateFontString(tag, "", "accent", "FONT_SMALL")
+    tag.text:SetPoint("CENTER", 0, 0)
+
+    if opts.info then
+        tag:SetPoint("RIGHT", card.info, "LEFT", -8, 0)
+    else
+        tag:SetPoint("RIGHT", head, "TOPRIGHT", 0, -9)
+    end
+
+    card.tag = tag
+
+    --- nil takes the tag away again.
+    function card:SetTag(text)
+        if not text then
+            tag:Hide()
+            return
+        end
+
+        tag.text:SetText(text)
+        tag:SetWidth(math.ceil((tag.text:GetStringWidth() or 0) + 16))
+
+        -- The edge is the accent thinned out, read when the tag is put up. A
+        -- tag lives as long as one search does, so it has no listener.
+        local r, g, b = UI.GetColorRGB("accent")
+        UI.SkinFrame(tag, nil, { r, g, b, 0.45 }, 3)
+        tag:Show()
+    end
+
+    --- Where the card goes: under another card, or at the top of a frame.
+    --- `x` is the left edge within that frame and defaults to the card's own
+    --- column, which is what every call outside the search wants.
+    function card:Place(newParent, below, x, top)
+        self:SetParent(newParent)
+        self.x = x or self.homeX
+
+        head:ClearAllPoints()
+
+        if below then
+            head:SetPoint("TOPLEFT", below, "BOTTOMLEFT",
+                self.x - below.x + CARD_PAD, -(COL_GAP + CARD_TOP))
+        else
+            head:SetPoint("TOPLEFT", newParent, "TOPLEFT",
+                self.x + CARD_PAD, -(CARD_TOP + (top or 0)))
+        end
+    end
+
+    --- Back to where the tab put it.
+    function card:Home()
+        self:SetTag(nil)
+        self:Place(self.homeParent, self.homeBelow)
+    end
+
+    --- The card ends `pad` below this region. Called again, it moves the end.
+    function card:FitTo(region, pad)
+        self:SetPoint("BOTTOM", region, "BOTTOM", 0, -(pad or CARD_PAD))
+    end
+
+    --- Stacks a widget under the previous one, or under the title for the
+    --- first, and ends the card below it. `x` shifts it right of the card's
+    --- left edge; the next row starts at that edge again.
+    ---
+    --- `gap` is the distance in pixels, or what the widget carries above its
+    --- own frame: "label" for a dropdown with its name over it, "slider" for a
+    --- slider with name and value over it. Those draw outside the frame they
+    --- are anchored by, so the row has to leave room the frame does not ask
+    --- for, and that room is the same number in every tab.
+    function card:Row(widget, gap, x)
+        widget:ClearAllPoints()
+
+        gap = ROW_GAPS[gap] or gap or ROW_GAPS.plain
+
+        if self.lastRow then
+            widget:SetPoint("TOPLEFT", self.lastRow, "BOTTOMLEFT", (x or 0) - (self.lastRowX or 0), -gap)
+        else
+            widget:SetPoint("TOPLEFT", head, "BOTTOMLEFT", x or 0, -gap)
+        end
+
+        self.lastRow, self.lastRowX = widget, x or 0
+        self:FitTo(widget)
+
+        return widget
+    end
+
+    -- Set rather than left unset: Row asks whether there is a previous row.
+    card.lastRow, card.lastRowX = false, 0
+
+    card:Home()
+    card:FitTo(head)
+
+    cards[#cards + 1] = card
+    cardOf[card] = card
+
+    return card
 end
 
 local function Elevate(dd, panel)
@@ -191,6 +434,19 @@ function ns.RefreshConfigPanel()
         end
     end
 
+    if cc.footerProfiles then
+        cc.footerProfiles:SetActive(profileKey)
+    end
+
+    -- Names the active profile on two tabs, so it follows a profile change.
+    if cc.scope then
+        cc.scope.Update()
+    end
+
+    if ns.UpdateConfigSpec then
+        ns.UpdateConfigSpec()
+    end
+
     -- Each module refreshes its own controls. Anything above this line touches
     -- more than one tab and therefore belongs to none of them.
     --
@@ -246,7 +502,6 @@ function ns.ShowPlanAsNote()
         frame = UI.CreateHeaderedFrame(UIParent, "PriestAssistPlanNote",
             "Raid Note Lines", W, H, "FULLSCREEN_DIALOG", 30)
         frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-        frame:SetTitleColor(accent)
 
         local hint = UI.CreateFontString(frame,
             "Paste these into the raid note. Priests with the addon pick them up " ..
@@ -297,10 +552,6 @@ local function InfoWindow(key, title, width, height)
         width, height, "FULLSCREEN_DIALOG", 30)
     frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
 
-    -- Without this the title bar keeps the palette's default accent and
-    -- clashes with the main panel, which follows the addon's theme colour.
-    frame:SetTitleColor(accent)
-
     local close = UI.CreateButton(frame, "Close", accent, 100, 24)
     close:SetPoint("BOTTOM", frame, "BOTTOM", 0, INFO_PAD)
     close:SetOnClick(function() frame:Hide() end)
@@ -333,8 +584,17 @@ local function InfoWindow(key, title, width, height)
     trackTex:SetColorTexture(tr, tg, tb, 0.35)
 
     local thumb = track:CreateTexture(nil, "ARTWORK")
-    local acr, acg, acb = UI.GetColorRGB(accent)
-    thumb:SetColorTexture(acr, acg, acb, 0.65)
+
+    -- These windows are built once and kept, so one opened before a
+    -- specialisation change would otherwise scroll in the old colour for the
+    -- rest of the session.
+    local function PaintThumb()
+        local acr, acg, acb = UI.GetColorRGB(accent)
+        thumb:SetColorTexture(acr, acg, acb, 0.65)
+    end
+
+    PaintThumb()
+    UI.OnAccentChanged(PaintThumb)
     thumb:SetPoint("TOPRIGHT", track, "TOPRIGHT", 0, 0)
     thumb:SetWidth(BAR_W)
 
@@ -507,7 +767,7 @@ local function BuildBuddyHelpRow(build, specID, entry)
         if entry[2] then
             local other = C_Spell.GetSpellInfo(entry[2])
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Also watched: " .. (other and other.name or entry[2]),
+            GameTooltip:AddLine(ns.Lf("Also watched: %s", other and other.name or entry[2]),
                 0.65, 0.65, 0.67, true)
         end
 
@@ -676,9 +936,6 @@ local function MakeSpecSegments(parent, groups, onSelect, height)
     -- Between the last icon of a group and that group's name.
     local LABEL_GAP = 5
 
-    local ar, ag, ab = UI.GetColorRGB(ns.GetThemeAccentName())
-    local sr, sg, sb = UI.GetColorRGB("separator")
-
     --- Icons, their gaps, the padding, and the name if there is one.
     ---
     --- Only a group of exactly one specialisation gets a name: with two, the
@@ -705,22 +962,13 @@ local function MakeSpecSegments(parent, groups, onSelect, height)
     local previous
 
     for _, group in ipairs(groups) do
-        local btn = CreateFrame("Button", nil, segments,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local btn = CreateFrame("Button", nil, segments)
         btn:SetSize(GroupWidth(group.specs), SEG_H)
 
         if previous then
             btn:SetPoint("LEFT", previous, "RIGHT", GROUP_GAP, 0)
         else
             btn:SetPoint("LEFT", segments, "LEFT", 0, 0)
-        end
-
-        if btn.SetBackdrop then
-            btn:SetBackdrop({
-                bgFile   = "Interface\\Buttons\\WHITE8x8",
-                edgeFile = "Interface\\Buttons\\WHITE8x8",
-                edgeSize = 1,
-            })
         end
 
         btn.icons, btn.specs, btn.value = {}, group.specs, group.value
@@ -815,15 +1063,13 @@ local function MakeSpecSegments(parent, groups, onSelect, height)
                 btn.icons[index]:SetTexture(icon)
             end
 
-            if btn.SetBackdropColor then
-                if on then
-                    btn:SetBackdropColor(ar, ag, ab, 0.25)
-                    btn:SetBackdropBorderColor(ar, ag, ab, 1)
-                else
-                    local wr, wg, wb = UI.GetColorRGB("bgWidget")
-                    btn:SetBackdropColor(wr, wg, wb, 1)
-                    btn:SetBackdropBorderColor(sr, sg, sb, 1)
-                end
+            -- The accent is looked up here as well, for the same reason: it
+            -- was read once at build until 2.0, which was right while it could
+            -- not change. The panel refreshes when it does.
+            if on then
+                UI.SkinFrame(btn, "accent", "accent", 5, 0.25)
+            else
+                UI.SkinFrame(btn, "bgWidget", "separator", 5)
             end
         end
     end
@@ -887,6 +1133,7 @@ local function ModuleContext()
     return {
         CONTENT_W = CONTENT_W,
         SectionHeader = SectionHeader,
+        Card = Card,
         Elevate = Elevate,
         MakeSpecSegments = MakeSpecSegments,
         EditedSpecGroups = EditedSpecGroups,
@@ -900,10 +1147,6 @@ function ns.CreateConfigPanel()
     if frames.configPanel then return end
 
     local accent = ns.GetThemeAccentName()
-    local ar, ag, ab = UI.GetColorRGB(accent)
-    local dr, dg, db = UI.GetColorRGB("textDim")
-    local tr, tg, tb = UI.GetColorRGB("text")
-    local pr, pg, pb, pa = UI.GetColorRGB("bgPanel")
     local sr, sg, sb = UI.GetColorRGB("separator")
 
     -- ── Main frame ────────────────────────────────────────────────────────────
@@ -916,11 +1159,18 @@ function ns.CreateConfigPanel()
     )
     frames.configPanel = configPanel
     configPanel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    configPanel:SetTitleColor(accent)
+    -- The tab strip sits directly under the title and is its own box; a line
+    -- between the two would be a second edge two pixels above the first.
+    configPanel.titleSeparator:Hide()
     configPanel:Hide()
     -- Clearing focus commits a pending edit before the panel disappears.
     configPanel:SetScript("OnHide", function()
         UI.CloseDropdown()
+        -- Closing ends a search: reopened, the panel shows a tab again.
+        if configControls.searchBox then
+            configControls.searchBox:SetText("")
+            configControls.searchBox:ClearFocus()
+        end
         if configControls.macroText then
             configControls.macroText:ClearFocus()
         end
@@ -932,70 +1182,231 @@ function ns.CreateConfigPanel()
     -- The addon icon in the header used to be drawn here. It moved into
     -- UI.CreateHeaderedFrame in 1.10 so every window has one, not just this one.
 
-    -- Version label (right side of header, before close button).
+    -- The title bar is taller here than on the other windows, and what is in
+    -- it is larger: this is the window people look at for minutes, the others
+    -- are read once and closed. UI.CreateHeaderedFrame builds the parts at the
+    -- size every window shares; they are moved and resized here.
+    local HEAD_MID = -(HEADER_END / 2) - 1
+    local EDGE = PAD + 1
+
+    configPanel.dragHandle:SetHeight(HEADER_END)
+
+    -- The addon icon as a disc with a ring in the accent around it.
+    local ICON = 30
+    configPanel.icon:ClearAllPoints()
+    configPanel.icon:SetSize(ICON, ICON)
+    configPanel.icon:SetPoint("CENTER", configPanel, "TOPLEFT", EDGE + ICON / 2 + 2, HEAD_MID)
+    UI.MakeRound(configPanel.icon, configPanel)
+
+    local ring = UI.CreateDot(configPanel, ICON + 4, "accent", "ARTWORK")
+    ring:SetPoint("CENTER", configPanel.icon, "CENTER", 0, 0)
+    UI.OnAccentChanged(function() ring:SetColor("accent") end)
+
+    UI.SetFontSize(configPanel.title, 18)
+    configPanel.title:ClearAllPoints()
+    configPanel.title:SetPoint("LEFT", configPanel.icon, "RIGHT", 12, 0)
+
+    -- Version label, right after the title since 2.0; it sat at the far end of
+    -- the bar, against the close button.
     -- Read from the TOC at runtime, so it never needs bumping by hand.
     local versionStr = C_AddOns and C_AddOns.GetAddOnMetadata(ns.ADDON_NAME, "Version")
-    local versionLabel = configPanel:CreateFontString(nil, "OVERLAY")
-    versionLabel:SetFont(select(1, GameFontNormal:GetFont()), 10, nil)
-    versionLabel:SetText(versionStr and ("v" .. versionStr) or "")
-    versionLabel:SetTextColor(dr, dg, db, 1)
-    versionLabel:SetPoint("RIGHT", configPanel.close, "LEFT", -6, -1)
+    local versionLabel = UI.CreateFontString(configPanel,
+        versionStr and ("v" .. versionStr) or "", "textDim", "FONT_SMALL")
+    versionLabel:SetPoint("LEFT", configPanel.title, "RIGHT", 8, -2)
+
+    -- Which specialisation the colours are following: its name behind a dot,
+    -- in a box tinted the same way. Not a button. Hidden on anything that is
+    -- not a priest, where there is no specialisation the addon knows.
+    local specPill = CreateFrame("Frame", nil, configPanel)
+    specPill:SetHeight(22)
+    specPill:SetPoint("LEFT", versionLabel, "RIGHT", 12, 2)
+    specPill.dot = UI.CreateDot(specPill, 8, "accent", "OVERLAY")
+    specPill.dot:SetPoint("LEFT", specPill, "LEFT", 10, 0)
+    specPill.text = UI.CreateFontString(specPill, "", "accent", "FONT_TITLE")
+    specPill.text:SetPoint("LEFT", specPill.dot, "RIGHT", 6, 0)
+
+    local function PaintSpecPill()
+        local specID = ns.GetOwnPriestSpec and ns.GetOwnPriestSpec()
+
+        if not specID then
+            specPill:Hide()
+            return
+        end
+
+        -- The name is the client's, so it is set as data and not translated.
+        specPill.text:SetText((ns.GetSpecDisplay(specID)))
+        specPill:SetWidth(math.ceil((specPill.text:GetStringWidth() or 0) + 34))
+
+        local r, g, b = UI.GetColorRGB("accent")
+        UI.SkinFrame(specPill, { r, g, b, 0.14 }, { r, g, b, 0.45 }, 8)
+        specPill.dot:SetColor("accent")
+        specPill:Show()
+    end
+
+    PaintSpecPill()
+    UI.OnAccentChanged(PaintSpecPill)
+
+    --- A specialisation change that does not change the accent -- the colours
+    --- are switched off -- still changes the name in the title bar.
+    function ns.UpdateConfigSpec()
+        PaintSpecPill()
+    end
+
+    -- The close button, boxed like every other button in this window. On the
+    -- other windows it is a bare cross that gets a box under the mouse.
+    local close = configPanel.close
+    close:ClearAllPoints()
+    close:SetSize(28, 28)
+    close:SetPoint("RIGHT", configPanel, "TOPRIGHT", -EDGE, HEAD_MID)
+    UI.SkinFrame(close, "bgWidget", "border", 5)
+    -- Hooked, so they run after the handlers the button came with and have
+    -- the last word on its box. Those still colour the cross.
+    close:HookScript("OnEnter", function(self) UI.SkinFrame(self, "bgHover", "accent", 5) end)
+    close:HookScript("OnLeave", function(self) UI.SkinFrame(self, "bgWidget", "border", 5) end)
+    close:HookScript("OnHide",  function(self) UI.SkinFrame(self, "bgWidget", "border", 5) end)
+
+    -- Search, in the title bar next to the close button. Raised above the
+    -- drag handle, which covers the whole bar and would otherwise take the
+    -- click meant for the field.
+    local searchBox = UI.CreateSearchBox(configPanel, 260, 28, "Search...")
+    searchBox:SetPoint("RIGHT", close, "LEFT", -10, 0)
+    searchBox:SetFrameLevel((configPanel:GetFrameLevel() or 20) + 3)
+    configControls.searchBox = searchBox
 
     -- ── Tab bar ───────────────────────────────────────────────────────────────
+    -- One rounded strip holding every tab, the active one filled in the accent.
+    -- Until 2.0 the tabs were bare labels on a full-width band with a 2px bar
+    -- under the active one.
+    local TAB_INSET = EDGE
+
     local tabBar = CreateFrame("Frame", nil, configPanel)
-    tabBar:SetPoint("TOPLEFT",  configPanel, "TOPLEFT",  1, -HEADER_END)
-    tabBar:SetPoint("TOPRIGHT", configPanel, "TOPRIGHT", -1, -HEADER_END)
+    tabBar:SetPoint("TOPLEFT",  configPanel, "TOPLEFT",  TAB_INSET, -HEADER_END)
+    tabBar:SetPoint("TOPRIGHT", configPanel, "TOPRIGHT", -TAB_INSET, -HEADER_END)
     tabBar:SetHeight(TAB_H)
+    UI.SkinFrame(tabBar, "bgInput", "border", 5)
 
-    local tbBg = tabBar:CreateTexture(nil, "BACKGROUND")
-    tbBg:SetAllPoints()
-    tbBg:SetColorTexture(pr, pg, pb, pa)
+    -- ── Scope line ────────────────────────────────────────────────────────────
+    -- What the settings below apply to, or what a search found. Most tabs are
+    -- the same in every profile and one is not, and until 2.0 nothing said
+    -- which: the Macro tab's profile dropdown was the only hint.
+    local scopeLabel = UI.CreateFontString(configPanel, "", "accent", 15)
+    scopeLabel:SetPoint("LEFT", configPanel, "TOPLEFT", EDGE + 4, -(HEADER_END + TAB_H + SCOPE_H / 2) - 2)
 
-    local tabSep = configPanel:CreateTexture(nil, "OVERLAY")
-    tabSep:SetPoint("TOPLEFT",  configPanel, "TOPLEFT",  1, -(HEADER_END + TAB_H))
-    tabSep:SetPoint("TOPRIGHT", configPanel, "TOPRIGHT", -1, -(HEADER_END + TAB_H))
-    tabSep:SetHeight(1)
-    tabSep:SetColorTexture(sr, sg, sb, 1)
+    do
+        local line = configPanel:CreateTexture(nil, "ARTWORK")
+        line:SetHeight(1)
+        line:SetPoint("TOPLEFT",  configPanel, "TOPLEFT",  EDGE, -(HEADER_END + TAB_H + SCOPE_H))
+        line:SetPoint("TOPRIGHT", configPanel, "TOPRIGHT", -EDGE, -(HEADER_END + TAB_H + SCOPE_H))
+        line:SetColorTexture(sr, sg, sb, 1)
+    end
 
     -- ── Footer ────────────────────────────────────────────────────────────────
+    -- A line and nothing behind the buttons. The lighter band that used to fill
+    -- the footer was a rectangle reaching into both bottom corners, which a
+    -- rounded window does not have.
     local footerSep = configPanel:CreateTexture(nil, "OVERLAY")
-    footerSep:SetPoint("BOTTOMLEFT",  configPanel, "BOTTOMLEFT",  1, FOOTER_H)
-    footerSep:SetPoint("BOTTOMRIGHT", configPanel, "BOTTOMRIGHT", -1, FOOTER_H)
+    footerSep:SetPoint("BOTTOMLEFT",  configPanel, "BOTTOMLEFT",  EDGE, FOOTER_H)
+    footerSep:SetPoint("BOTTOMRIGHT", configPanel, "BOTTOMRIGHT", -EDGE, FOOTER_H)
     footerSep:SetHeight(1)
     footerSep:SetColorTexture(sr, sg, sb, 1)
 
-    local footerBg = configPanel:CreateTexture(nil, "BACKGROUND", nil, 2)
-    footerBg:SetPoint("BOTTOMLEFT",  configPanel, "BOTTOMLEFT",  1, 1)
-    footerBg:SetPoint("BOTTOMRIGHT", configPanel, "BOTTOMRIGHT", -1, 1)
-    footerBg:SetHeight(FOOTER_H - 1)
-    footerBg:SetColorTexture(pr, pg, pb, pa)
-
-    -- Footer buttons
-    local btnRow = UI.CreateFrame(configPanel, nil, CONTENT_W, 26)
-    btnRow:SetPoint("BOTTOM", configPanel, "BOTTOM", 0, 10)
+    -- Footer: which profile is active on the left, the three actions on the
+    -- right. The profile strip is new in 2.0. It does what a click in the
+    -- Profiles tab's list does, from every tab, because which profile you are
+    -- looking at matters on most of them and was only visible on two.
+    local btnRow = UI.CreateFrame(configPanel, nil, CONTENT_W, 30)
+    btnRow:SetPoint("BOTTOM", configPanel, "BOTTOM", 0, 11)
 
     local function FooterBtn(text, width, onClick)
-        local btn = UI.CreateButton(btnRow, text, accent, width, 26)
+        local btn = UI.CreateButton(btnRow, text, accent, width, 30)
         btn:SetOnClick(onClick)
         return btn
     end
-
-    configControls.testButton = FooterBtn("Test", 118, function()
-        ns.ShowReminder(true)
-    end)
-    configControls.testButton:SetPoint("LEFT", 0, 0)
-
-    configControls.updateButton = FooterBtn("Update Macro", 128, function()
-        ns.RequestMacroUpdate(true)
-    end)
-    configControls.updateButton:SetPoint("LEFT", configControls.testButton, "RIGHT", 10, 0)
 
     configControls.resetPositionButton = FooterBtn("Reset Position", 138, function()
         local dbase = ns.GetDB()
         dbase.reminderPoint = ns.CopyDefaults(ns.DEFAULTS.reminderPoint, {})
         ns.ApplyReminderSettings()
     end)
-    configControls.resetPositionButton:SetPoint("LEFT", configControls.updateButton, "RIGHT", 10, 0)
+    configControls.resetPositionButton:SetPoint("RIGHT", 0, 0)
+
+    configControls.updateButton = FooterBtn("Update Macro", 128, function()
+        ns.RequestMacroUpdate(true)
+    end)
+    configControls.updateButton:SetPoint("RIGHT", configControls.resetPositionButton, "LEFT", -10, 0)
+
+    configControls.testButton = FooterBtn("Test", 118, function()
+        ns.ShowReminder(true)
+    end)
+    configControls.testButton:SetPoint("RIGHT", configControls.updateButton, "LEFT", -10, 0)
+
+    do
+        -- Through HeaderText, so it takes the heading's translation. A key of
+        -- its own would be "Profile", which is also the German for the card
+        -- titled "Profiles", and that title would be translated twice.
+        local label = UI.CreateFontString(btnRow, HeaderText("Profile"), "textDim", "FONT_TITLE")
+        label:SetPoint("LEFT", btnRow, "LEFT", 0, 0)
+
+        local STRIP_GAP, SEG_PAD = 2, 14
+
+        local strip = CreateFrame("Frame", nil, btnRow)
+        strip:SetPoint("LEFT", label, "RIGHT", 10, 0)
+        UI.SkinFrame(strip, "bgInput", "border", 5)
+
+        local buttons = {}
+        local x = STRIP_GAP
+
+        for _, key in ipairs(ns.PROFILE_ORDER) do
+            local btn = CreateFrame("Button", nil, strip)
+            btn.key = key
+            btn._hovered = false
+
+            btn.text = UI.CreateFontString(btn, ns.GetProfileDisplayName(key), "textDim", "FONT_TITLE")
+            btn.text:SetPoint("CENTER", 0, 0)
+
+            local width = math.ceil((btn.text:GetStringWidth() or 0) + SEG_PAD * 2)
+            btn:SetSize(width, 30 - STRIP_GAP * 2)
+            btn:SetPoint("LEFT", strip, "LEFT", x, 0)
+            x = x + width
+
+            buttons[#buttons + 1] = btn
+        end
+
+        strip:SetSize(x + STRIP_GAP, 30)
+
+        local active
+
+        local function Paint()
+            for _, btn in ipairs(buttons) do
+                if btn.key == active then
+                    UI.SkinFrame(btn, "accentFill", "accentFill", 3)
+                    btn.text:SetColor("onAccent")
+                elseif btn._hovered then
+                    UI.SkinFrame(btn, "bgHover", nil, 3)
+                    btn.text:SetColor("text")
+                else
+                    UI.SkinFrame(btn, nil, nil, 3)
+                    btn.text:SetColor("textDim")
+                end
+            end
+        end
+
+        for _, btn in ipairs(buttons) do
+            btn:SetScript("OnEnter", function(self) self._hovered = true; Paint() end)
+            btn:SetScript("OnLeave", function(self) self._hovered = false; Paint() end)
+            btn:SetScript("OnClick", function(self) ns.SetActiveProfile(self.key) end)
+        end
+
+        function strip:SetActive(key)
+            active = key
+            Paint()
+        end
+
+        UI.OnAccentChanged(Paint)
+        Paint()
+
+        configControls.footerProfiles = strip
+    end
 
     -- ── Tab content frames ────────────────────────────────────────────────────
     local function MakeTab()
@@ -1012,61 +1423,275 @@ function ns.CreateConfigPanel()
     local context   = ModuleContext()
     local tabFrames = {}
     local tabDefs   = {}
+    local tabScopes = {}
+
+    -- While a tab builds, every piece of text a widget is created with is
+    -- noted on the card the widget sits in: that is the search's index. Text
+    -- set later -- status lines, names that arrive after login -- is not in
+    -- it, which is right: a search for a setting should not find a sentence
+    -- about the current state of one.
+    --
+    -- The card is found by walking up from the widget, not by taking the one
+    -- made last: a tab is free to make all its cards first and fill them
+    -- afterwards. Eight steps is deeper than any widget nests, and a bound at
+    -- all because the walk must end even where a parent is never nil.
+    UI.SetLabelSink(function(text, parent)
+        local frame = parent
+
+        for _ = 1, 8 do
+            if type(frame) ~= "table" then return end
+
+            local card = cardOf[frame]
+
+            if card then
+                -- A slider's "0" and "120" are text too, and nobody looks
+                -- for a setting by one of its end values.
+                if not text:find("^[%d%s%p]*$") then
+                    card.words[#card.words + 1] = text:lower()
+                end
+
+                return
+            end
+
+            frame = frame.GetParent and frame:GetParent() or nil
+        end
+    end)
 
     for index, def in ipairs(ns.GetConfigModules()) do
         local frame = MakeTab()
+
+        buildingTab = index
         def.Build(frame, context)
 
         tabFrames[index] = frame
         tabDefs[index]   = def.title
+        tabScopes[index] = def.Scope or false
     end
+
+    buildingTab = nil
+    UI.SetLabelSink(nil)
 
     local tabButtons = {}
     local activeTab  = 0
 
-    local function ActivateTab(idx)
-        if idx == activeTab then return end
-        UI.CloseDropdown()
-        activeTab = idx
-        for i, f in ipairs(tabFrames) do f:SetShown(i == idx) end
+    -- True while search results are showing in place of a tab. Declared
+    -- here, ahead of the search itself, because PaintTabs reads it.
+    local searching = false
+
+    --- Every tab button from the two things it depends on: which one is
+    --- active and which one the mouse is on. Colours are looked up on each
+    --- call, so this is also what an accent change runs.
+    local function PaintTabs()
         for i, btn in ipairs(tabButtons) do
-            if i == idx then
-                btn._bar:Show()
-                btn._lbl:SetTextColor(ar, ag, ab, 1)
+            -- No tab is the active one while results from all of them show.
+            if i == activeTab and not searching then
+                UI.SkinFrame(btn, "accentFill", "accentFill", 3)
+                btn._lbl:SetColor("onAccent")
+            elseif btn._hovered then
+                UI.SkinFrame(btn, "bgHover", nil, 3)
+                btn._lbl:SetColor("text")
             else
-                btn._bar:Hide()
-                btn._lbl:SetTextColor(dr, dg, db, 1)
+                UI.SkinFrame(btn, nil, nil, 3)
+                btn._lbl:SetColor("textDim")
             end
         end
     end
 
-    -- Six tabs no longer fit at 90 px, so the width follows the count.
-    local TAB_W = math.floor(math.min(90, (W - 16) / #tabDefs))
-    local tabX = 8
+    -- ── Search ────────────────────────────────────────────────────────────────
+    -- Typing in the title bar replaces the tab with every card, from any tab,
+    -- whose title or contents mention what was typed. The cards are the real
+    -- ones, lifted out of their tabs and put back afterwards, so a setting
+    -- found this way is changed right where it was found.
+    local results = MakeTab()
+    local hits = {}
+    local scrolled = 0
+
+    -- Only for a search that found nothing. How many it found is on the line
+    -- under the tabs, where a tab says what it applies to.
+    local resultInfo = UI.CreateFontString(results, "No setting matches this search.", "textDim", "FONT_NORMAL")
+    resultInfo:SetPoint("TOPLEFT", results, "TOPLEFT", 4, -8)
+
+    -- The cards get a frame of their own, cut off at its edges: a long result
+    -- list is scrolled, and the cards pushed out at the top would otherwise
+    -- lie across the tab strip.
+    local resultArea = CreateFrame("Frame", nil, results)
+    resultArea:SetAllPoints(results)
+
+    if resultArea.SetClipsChildren then
+        resultArea:SetClipsChildren(true)
+    end
+
+    --- The line under the tabs. A tab that is not the same in every profile
+    --- says what it is instead, through `Scope` on its registration.
+    local function PaintScope()
+        if searching then
+            scopeLabel:SetText(ns.Lf("Search results (%d)", #hits))
+        elseif tabScopes[activeTab] then
+            scopeLabel:SetText(tabScopes[activeTab]() or "")
+        else
+            scopeLabel:SetText(ns.L("All profiles (the same in every profile)"))
+        end
+    end
+
+    configControls.scope = { Update = PaintScope }
+
+    --- Full-width cards first, one under the other, then the rest in two
+    --- columns below them. Everything is chained by anchors, so nothing here
+    --- needs to know how tall a card is.
+    local function PlaceHits()
+        local top = -scrolled
+        local lastFull, lastLeft, lastRight
+        local narrow = 0
+
+        for _, card in ipairs(hits) do
+            if card.outer == CONTENT_W then
+                card:Place(resultArea, lastFull, 0, top)
+                lastFull = card
+            end
+        end
+
+        for _, card in ipairs(hits) do
+            if card.outer ~= CONTENT_W then
+                narrow = narrow + 1
+
+                if narrow % 2 == 1 then
+                    card:Place(resultArea, lastLeft or lastFull, 0, top)
+                    lastLeft = card
+                else
+                    card:Place(resultArea, lastRight or lastFull, COL_W + COL_GAP, top)
+                    lastRight = card
+                end
+            end
+        end
+    end
+
+    local function ApplySearch(text)
+        local query = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+
+        UI.CloseDropdown()
+
+        for _, card in ipairs(hits) do
+            card:Home()
+        end
+
+        hits = {}
+        scrolled = 0
+
+        -- One letter matches nearly every card, and moving all of them on the
+        -- first keystroke is a flash, not a result.
+        if #query < 2 then
+            if searching then
+                searching = false
+                results:Hide()
+                for i, f in ipairs(tabFrames) do f:SetShown(i == activeTab) end
+                PaintTabs()
+                PaintScope()
+            end
+
+            return
+        end
+
+        for _, card in ipairs(cards) do
+            for _, words in ipairs(card.words) do
+                if words:find(query, 1, true) then
+                    hits[#hits + 1] = card
+                    card:SetTag(ns.L(tabDefs[card.tab] or ""))
+                    break
+                end
+            end
+        end
+
+        PlaceHits()
+
+        resultInfo:SetShown(#hits == 0)
+
+        searching = true
+        for _, f in ipairs(tabFrames) do f:Hide() end
+        results:Show()
+        PaintTabs()
+        PaintScope()
+    end
+
+    -- Scrolls only while something is still out of sight below, measured at
+    -- the moment of the scroll: by then the client has laid the cards out.
+    results:EnableMouseWheel(true)
+    results:SetScript("OnMouseWheel", function(self, delta)
+        if delta < 0 then
+            local floor = resultArea:GetBottom() or 0
+            local lowest = floor
+
+            for _, card in ipairs(hits) do
+                lowest = math.min(lowest, card:GetBottom() or floor)
+            end
+
+            if lowest >= floor then
+                return
+            end
+        end
+
+        -- An open list belongs to a dropdown that is about to move away
+        -- from under it.
+        UI.CloseDropdown()
+
+        scrolled = math.max(0, scrolled - delta * 40)
+        PlaceHits()
+    end)
+
+    searchBox:SetOnTextChanged(ApplySearch)
+
+    --- The same as typing it. Nothing in the addon calls this; it is here so
+    --- a test can search without an edit box that takes keys.
+    function ns.SetConfigSearch(text)
+        searchBox:SetText(text or "")
+    end
+
+    local function ActivateTab(idx)
+        -- Picking a tab is leaving the search, whichever tab it is.
+        if searching then
+            activeTab = idx
+            searchBox:SetText("")
+            searchBox:ClearFocus()
+            return
+        end
+
+        if idx == activeTab then return end
+        UI.CloseDropdown()
+        activeTab = idx
+        for i, f in ipairs(tabFrames) do f:SetShown(i == idx) end
+        PaintTabs()
+        PaintScope()
+    end
+
+    -- The strip is as wide as the content, and the tabs share it evenly.
+    -- TAB_GAP is the strip's padding around the row of tabs.
+    --
+    -- Whole pixels, so no tab edge lands between two; what the division leaves
+    -- over goes to the last tab rather than staying as a gap at the right end.
+    local TAB_GAP = 2
+    local TAB_ROOM = W - TAB_INSET * 2 - TAB_GAP * 2
+    local TAB_W = math.floor(TAB_ROOM / #tabDefs)
+    local tabX = TAB_GAP
 
     for i, name in ipairs(tabDefs) do
-        local tabBtn = CreateFrame("Button", nil, tabBar)
-        tabBtn:SetSize(TAB_W, TAB_H)
-        tabBtn:SetPoint("LEFT", tabBar, "LEFT", tabX, 0)
-        tabX = tabX + TAB_W
+        local width = (i == #tabDefs) and (TAB_ROOM - TAB_W * (#tabDefs - 1)) or TAB_W
 
-        local lbl = UI.CreateFontString(tabBtn, name, "textDim", "FONT_SMALL")
+        local tabBtn = CreateFrame("Button", nil, tabBar)
+        tabBtn:SetSize(width, TAB_H - TAB_GAP * 2)
+        tabBtn:SetPoint("LEFT", tabBar, "LEFT", tabX, 0)
+        tabX = tabX + width
+
+        local lbl = UI.CreateFontString(tabBtn, name, "textDim", "FONT_TITLE")
         lbl:SetPoint("CENTER", 0, 0)
         tabBtn._lbl = lbl
-
-        local bar = tabBtn:CreateTexture(nil, "OVERLAY")
-        bar:SetPoint("BOTTOMLEFT",  tabBtn, "BOTTOMLEFT",  2, 0)
-        bar:SetPoint("BOTTOMRIGHT", tabBtn, "BOTTOMRIGHT", -2, 0)
-        bar:SetHeight(2)
-        bar:SetColorTexture(ar, ag, ab, 1)
-        bar:Hide()
-        tabBtn._bar = bar
+        tabBtn._hovered = false
 
         tabBtn:SetScript("OnEnter", function(self)
-            if activeTab ~= i then self._lbl:SetTextColor(tr, tg, tb, 1) end
+            self._hovered = true
+            PaintTabs()
         end)
         tabBtn:SetScript("OnLeave", function(self)
-            if activeTab ~= i then self._lbl:SetTextColor(dr, dg, db, 1) end
+            self._hovered = false
+            PaintTabs()
         end)
 
         local idx = i
@@ -1099,12 +1724,9 @@ function ns.CreateConfigPanel()
             configControls.fontDropdown,
             configControls.outlineDropdown,
             configControls.reminderStrata,
-            configControls.profileSelect,
-            configControls.macroVariant,
             configControls.macroScope,
             configControls.combatPotion,
             configControls.combatPotionQuality,
-            configControls.trinketSlot,
         }
 
         for _, contentType in ipairs(ns.CONTENT_ORDER) do
@@ -1121,6 +1743,14 @@ function ns.CreateConfigPanel()
     configPanel._elevateAll = ElevateAll
 
     ActivateTab(1)
+
+    -- The widgets repaint themselves. What is left is everything a tab paints
+    -- by hand in its Refresh -- the segments, the target preview's stripe --
+    -- and the strip above, which belongs to no tab.
+    UI.OnAccentChanged(function()
+        PaintTabs()
+        ns.RefreshConfigPanel()
+    end)
 end
 
 -- ─── OpenConfigPanel ──────────────────────────────────────────────────────────

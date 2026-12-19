@@ -17,38 +17,39 @@ local ADDON_NAME, ns = ...
 --
 -- The version is in the title rather than in the text, so updating this for the
 -- next release is one string and five paragraphs rather than a hunt.
-local TITLE = "Priest Assist: What's new in 1.10"
+local TITLE = "Priest Assist: What's new in 2.0"
 
 function ns.ShowWhatsNew()
-    local frame, build = ns.InfoWindow("whatsNew", TITLE, 470, 400)
+    local frame, build = ns.InfoWindow("whatsNew", TITLE, 470, 480)
 
     -- Built on the first call only; afterwards the window exists and the
     -- builder is nil. See ns.InfoWindow.
     if build then
-        build.add("Every cooldown has its own macro now, and every macro its own "
-            .. "settings.", "text")
+        build.add("Merry Christmas from Priest Assist! Our present this year is a "
+            .. "new settings window. What it sets has not changed: every option "
+            .. "is still there, under the tab it was on.", "text")
 
-        build.heading("Six macros")
-        build.add("Ultimate Penitence and Evangelism for Discipline, Divine Hymn "
-            .. "and Apotheosis for Holy, beside the two you had. Trinket, racial "
-            .. "and Power Infusion are chosen per macro.")
+        build.heading("Cards in two columns")
+        build.add("The window is wider, and each tab groups its options into "
+            .. "cards. The Info buttons sit in the title of the card they "
+            .. "explain.")
 
-        build.heading("Power Word: Barrier")
-        build.add("It shares a talent choice with Ultimate Penitence, so the same "
-            .. "macro casts whichever you talented -- same key, same slot -- and "
-            .. "offers a placement instead of a trinket.")
+        build.heading("Search")
+        build.add("Type into the field at the top and every card that mentions "
+            .. "it shows, from all tabs at once. The options work right there.")
 
-        build.heading("The buddy frame answers two more questions")
-        build.add("Whether your target is in range, and it can play a sound the "
-            .. "moment their cooldown starts. Both in the Buddy tab.")
+        build.heading("Profiles at the bottom")
+        build.add("The row at the bottom switches the active profile, whichever "
+            .. "tab you are on.")
 
-        build.heading("Three commands are gone")
-        build.add("/pa add, /pa mode and /pa reset macro all worked on \"the "
-            .. "primary macro\", which no longer exists. Custom lines are edited "
-            .. "in the Macro tab.")
+        build.heading("The colour of your specialisation")
+        build.add("Purple for Shadow, blue for Discipline, gold for Holy. The "
+            .. "Appearance card in the General tab turns it off, and the window "
+            .. "is white.")
 
-        build.add("Your settings carried over. The macro that was primary kept "
-            .. "its trinket, racial, potion and custom lines.", "textDim", 10)
+        build.add("Your settings, macros and profiles carried over unchanged. "
+            .. "We plan to keep Priest Assist maintained in patch 12.2 as well. "
+            .. "Happy holidays!", "textDim", 10)
     end
 
     frame:Show()
