@@ -17,12 +17,28 @@ ns.RegisterConfigModule({
         -- tab out; the extraction rewrote UI. and configControls. and left
         -- them behind as nil globals, which SetBackdropBorderColor then
         -- refused with "bad argument #1".
-        local ar, ag, ab = ns.UI.GetColorRGB(accent)
         local sr, sg, sb = ns.UI.GetColorRGB("separator")
 
-        local sec = ctx.SectionHeader(p, "List")
+        -- The accent was read once, here, until 2.0. It follows the
+        -- specialisation now and can change under a panel that is already
+        -- built, so everything below that is drawn in it either looks it up
+        -- when it paints or registers through this to be painted again.
+        local function InAccent(texture, alpha)
+            local function Paint()
+                local ar, ag, ab = ns.UI.GetColorRGB(accent)
+                texture:SetColorTexture(ar, ag, ab, alpha)
+            end
 
-        controls.prioritySubtitle = ns.UI.CreateFontString(p, "", "textDim", "FONT_SMALL")
+            Paint()
+            ns.UI.OnAccentChanged(Paint)
+        end
+
+        -- One card across the whole window: the table needs the width, and what
+        -- steers it and what it recommends belong under it.
+        local card = ctx.Card(p, "List")
+        local sec = card.head
+
+        controls.prioritySubtitle = ns.UI.CreateFontString(card, "", "textDim", "FONT_SMALL")
         controls.prioritySubtitle:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -10)
 
         -- Which of the two lists is on screen, as two segments rather than a
@@ -50,27 +66,18 @@ ns.RegisterConfigModule({
         -- is given the width that is left over. Sharing a line with a
         -- full-width font string only looks fine until the text is long enough
         -- to run underneath the buttons.
-        controls.prioritySubtitle:SetWidth(ctx.CONTENT_W - SEG_W - 12)
+        controls.prioritySubtitle:SetWidth(card.width - SEG_W - 12)
         controls.prioritySubtitle:SetJustifyH("LEFT")
         controls.prioritySubtitle:SetWordWrap(false)
 
-        local segments = CreateFrame("Frame", nil, p)
+        local segments = CreateFrame("Frame", nil, card)
         segments:SetPoint("TOPRIGHT", sec, "BOTTOMRIGHT", 0, -SEG_TOP)
         segments:SetSize(SEG_W, SEG_H)
         controls.prioritySegments = segments
 
         local function Segment(kind, specs)
-            local btn = CreateFrame("Button", nil, segments,
-                BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local btn = CreateFrame("Button", nil, segments)
             btn:SetSize(SegmentWidth(specs), SEG_H)
-
-            if btn.SetBackdrop then
-                btn:SetBackdrop({
-                    bgFile   = "Interface\\Buttons\\WHITE8x8",
-                    edgeFile = "Interface\\Buttons\\WHITE8x8",
-                    edgeSize = 1,
-                })
-            end
 
             local previous
             btn.icons, btn.specs = {}, specs
@@ -121,15 +128,10 @@ ns.RegisterConfigModule({
                     seg.icons[index]:SetTexture(icon)
                 end
 
-                if seg.SetBackdropColor then
-                    if on then
-                        seg:SetBackdropColor(ar, ag, ab, 0.25)
-                        seg:SetBackdropBorderColor(ar, ag, ab, 1)
-                    else
-                        local wr, wg, wb = ns.UI.GetColorRGB("bgWidget")
-                        seg:SetBackdropColor(wr, wg, wb, 1)
-                        seg:SetBackdropBorderColor(sr, sg, sb, 1)
-                    end
+                if on then
+                    ns.UI.SkinFrame(seg, accent, accent, 5, 0.25)
+                else
+                    ns.UI.SkinFrame(seg, "bgWidget", "separator", 5)
                 end
 
                 -- Desaturated rather than hidden, so both stay readable as
@@ -141,7 +143,7 @@ ns.RegisterConfigModule({
             end
         end
 
-        local ROW_H = 20
+        local ROW_H = 22
         local ROWS = 11
         local BAR_W = 8
         -- Four fixed columns -- specialisation, gain, hero talent, player --
@@ -167,16 +169,36 @@ ns.RegisterConfigModule({
         -- column, which was far wider than any name needs.
         local OFF_HERO = OFF_DPS + W_DPS + 10
         local COL_MATCH = COL_GAIN + OFF_HERO + W_HERO + 14
-        local W_MATCH = (ctx.CONTENT_W - 5 - (5 + BAR_W + 3)) - COL_MATCH - 2
+        local W_MATCH = (card.width - 5 - (5 + BAR_W + 3)) - COL_MATCH - 2
 
-        -- Column headings sit above the box, so they do not scroll away.
-        local header = CreateFrame("Frame", nil, p)
+        -- The box first, then the column headings in a band across its top --
+        -- above the rows, so they do not scroll away. Until 2.0 they stood
+        -- over the box.
+        local HEAD_BAND = 24
+
+        local listFrame = CreateFrame("Frame", nil, card)
         -- Cleared against the section header rather than the subtitle: the
         -- segments share that line and are the taller of the two, so anchoring
-        -- to the text would run the column headings into them. Built from the
-        -- segments' own offset and height so the two cannot drift apart.
-        header:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -(SEG_TOP + SEG_H + 8))
-        header:SetSize(ctx.CONTENT_W, 14)
+        -- to the text would run the box into them. Built from the segments'
+        -- own offset and height so the two cannot drift apart.
+        listFrame:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -(SEG_TOP + SEG_H + 8))
+        listFrame:SetSize(card.width, ROWS * ROW_H + 10 + HEAD_BAND)
+        ns.UI.SkinFrame(listFrame, "bgInput", "border", 5)
+
+        -- The band is a rounded bar inside the box, not a rectangle across
+        -- it: a rectangle would reach into the box's rounded corners.
+        local band = CreateFrame("Frame", nil, listFrame)
+        band:SetPoint("TOPLEFT",  listFrame, "TOPLEFT",  3, -3)
+        band:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -3, -3)
+        band:SetHeight(HEAD_BAND - 2)
+        ns.UI.SkinFrame(band, "bgWidget", nil, 3)
+
+        -- A child of the band, so it is drawn over it. As wide as the box and
+        -- starting at its left edge, which is what the columns are measured
+        -- from here and in the rows.
+        local header = CreateFrame("Frame", nil, band)
+        header:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 0, -3)
+        header:SetSize(card.width, HEAD_BAND - 2)
 
         local headSpec = ns.UI.CreateFontString(header, "Specialisation", "textDim", "FONT_SMALL")
         headSpec:SetPoint("LEFT", header, "LEFT", 5, 0)
@@ -205,26 +227,12 @@ ns.RegisterConfigModule({
         headMatch:SetJustifyH("RIGHT")
         headMatch:SetWordWrap(false)
 
-        local listFrame = CreateFrame("Frame", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        listFrame:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
-        listFrame:SetSize(ctx.CONTENT_W, ROWS * ROW_H + 10)
-        if listFrame.SetBackdrop then
-            listFrame:SetBackdrop({
-                bgFile   = "Interface\\Buttons\\WHITE8x8",
-                edgeFile = "Interface\\Buttons\\WHITE8x8",
-                edgeSize = 1,
-                insets   = { left = 1, right = 1, top = 1, bottom = 1 },
-            })
-            local wr, wg, wb = ns.UI.GetColorRGB("bgWidget")
-            listFrame:SetBackdropColor(wr, wg, wb, 1)
-            listFrame:SetBackdropBorderColor(sr, sg, sb, 1)
-        end
         listFrame:EnableMouseWheel(true)
 
         -- Scrollbar: a track with a proportional thumb, draggable and fed by
         -- the same offset the mouse wheel changes.
         local track = CreateFrame("Frame", nil, listFrame)
-        track:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -3, -3)
+        track:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -3, -(3 + HEAD_BAND))
         track:SetPoint("BOTTOMRIGHT", listFrame, "BOTTOMRIGHT", -3, 3)
         track:SetWidth(BAR_W)
 
@@ -240,20 +248,20 @@ ns.RegisterConfigModule({
 
         local thumbTex = thumb:CreateTexture(nil, "ARTWORK")
         thumbTex:SetAllPoints()
-        thumbTex:SetColorTexture(ar, ag, ab, 0.55)
+        InAccent(thumbTex, 0.55)
 
         local rows = {}
         local offset = 0
 
         for index = 1, ROWS do
             local row = CreateFrame("Frame", nil, listFrame)
-            row:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 5, -(5 + (index - 1) * ROW_H))
-            row:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -(5 + BAR_W + 3), -(5 + (index - 1) * ROW_H))
+            row:SetPoint("TOPLEFT", listFrame, "TOPLEFT", 5, -(5 + HEAD_BAND + (index - 1) * ROW_H))
+            row:SetPoint("TOPRIGHT", listFrame, "TOPRIGHT", -(5 + BAR_W + 3), -(5 + HEAD_BAND + (index - 1) * ROW_H))
             row:SetHeight(ROW_H)
 
             row.bg = row:CreateTexture(nil, "BACKGROUND")
             row.bg:SetAllPoints()
-            row.bg:SetColorTexture(ar, ag, ab, 0.10)
+            InAccent(row.bg, 0.10)
             row.bg:Hide()
 
             row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -342,7 +350,7 @@ ns.RegisterConfigModule({
 
                     -- Only a player row can have an unreadable hero talent; the
                     -- reference rows are one per variant by construction.
-                    row.hero:SetText(entry.heroName or (players and "unknown" or ""))
+                    row.hero:SetText(entry.heroName or (players and ns.L("unknown") or ""))
                     row.hero:SetColor(entry.exact and "text" or "textDim")
 
                     local names
@@ -418,10 +426,10 @@ ns.RegisterConfigModule({
         controls.priorityList = listFrame
 
         -- Replaced on every refresh; this is only what shows before the first.
-        controls.priorityHint = ns.UI.CreateFontString(p, "", "textDim", "FONT_SMALL")
+        controls.priorityHint = ns.UI.CreateFontString(card, "", "textDim", "FONT_SMALL")
         controls.priorityHint:SetPoint("TOPLEFT", listFrame, "BOTTOMLEFT", 0, -7)
 
-        controls.priorityFilter = ns.UI.CreateCheckButton(p,
+        controls.priorityFilter = ns.UI.CreateCheckButton(card,
             "In a group, list your group instead of all specs",
             function(checked)
                 ns.GetDB().priorityFilterToGroup = checked and true or false
@@ -433,26 +441,30 @@ ns.RegisterConfigModule({
         -- Changes what /pa auto picks, not just what the table shows, which is
         -- why it sits with the table rather than in the General tab: the effect
         -- is easiest to understand while looking at the rows it reorders.
-        controls.priorityMetric = ns.UI.CreateCheckButton(p,
+        controls.priorityMetric = ns.UI.CreateCheckButton(card,
             "Rank by damage gained instead of percentage",
             function(checked)
                 ns.SetGainMetric(checked)
                 offset = 0
                 ns.RefreshConfigPanel()
             end)
-        controls.priorityMetric:SetPoint("TOPLEFT", controls.priorityFilter, "BOTTOMLEFT", 0, -8)
+        -- Beside the other one since 2.0, where the card is wide enough for
+        -- both; they were one below the other.
+        controls.priorityMetric:SetPoint("TOPLEFT", controls.priorityFilter, "TOPLEFT",
+            math.floor(card.width / 2), 0)
 
-        controls.priorityBest = ns.UI.CreateFontString(p, "", "text", "FONT_SMALL")
-        controls.priorityBest:SetPoint("TOPLEFT", controls.priorityMetric, "BOTTOMLEFT", 0, -12)
+        controls.priorityBest = ns.UI.CreateFontString(card, "", "text", "FONT_SMALL")
+        controls.priorityBest:SetPoint("TOPLEFT", controls.priorityFilter, "BOTTOMLEFT", 0, -12)
 
-        controls.priorityAssign = ns.UI.CreateButton(p, "Assign", accent, 110, 24)
+        controls.priorityAssign = ns.UI.CreateButton(card, "Assign", accent, 110, 24)
         controls.priorityAssign:SetPoint("TOPLEFT", controls.priorityBest, "BOTTOMLEFT", 0, -8)
+        card:FitTo(controls.priorityAssign)
         controls.priorityAssign:SetOnClick(function()
             ns.AutoAssignBestTarget()
             ns.RefreshConfigPanel()
         end)
 
-        controls.priorityUnknown = ns.UI.CreateFontString(p, "", "textDim", "FONT_SMALL")
+        controls.priorityUnknown = ns.UI.CreateFontString(card, "", "textDim", "FONT_SMALL")
         controls.priorityUnknown:SetPoint("LEFT", controls.priorityAssign, "RIGHT", 10, 0)
     end,
     -- Moved out of ns.RefreshConfigPanel with 6.7. The body is unchanged; the
@@ -487,10 +499,9 @@ ns.RegisterConfigModule({
                 local who = ns.PRIEST_SPEC_NAMES[ownSpecID]
                     or ((listKind == "shadow" and "Shadow" or "Healer") .. " priest")
 
-                cc.prioritySubtitle:SetText(who ..
-                    " Power Infusion, 4-piece values" ..
-                    (ns.SPEC_PRIORITY_UPDATED and (", updated " .. ns.SPEC_PRIORITY_UPDATED) or "") ..
-                    (mode == "players" and " - your group" or ""))
+                cc.prioritySubtitle:SetText(ns.Lf("%s Power Infusion, 4-piece values", who) ..
+                    (ns.SPEC_PRIORITY_UPDATED and ns.Lf(", updated %s", ns.SPEC_PRIORITY_UPDATED) or "") ..
+                    (mode == "players" and ns.L(" - your group") or ""))
             end
 
             cc.priorityList:Refresh()
@@ -512,8 +523,9 @@ ns.RegisterConfigModule({
                     end
 
                     if unknown > 0 then
-                        hint = "Hero talent unknown for " .. unknown ..
-                            (unknown == 1 and " player" or " players") .. " - the lower value is used"
+                        hint = ns.Lf(unknown == 1
+                            and "Hero talent unknown for %s player - the lower value is used"
+                            or "Hero talent unknown for %s players - the lower value is used", unknown)
                     end
                 end
 
@@ -527,19 +539,19 @@ ns.RegisterConfigModule({
                 if bestName then
                     local heroName = ns.GetHeroDisplayName(bestHero, bestEntry)
 
-                    cc.priorityBest:SetTextSafe("Best in your raid: " .. bestName ..
+                    cc.priorityBest:SetTextSafe(ns.Lf("Best in your raid: %s", bestName ..
                         string.format("  (%.2f%%", bestGain) ..
-                        (heroName and (", " .. heroName) or "") .. ")")
+                        (heroName and (", " .. heroName) or "") .. ")"))
                 elseif IsInGroup and IsInGroup() then
-                    cc.priorityBest:SetText("No one present matches the list.")
+                    cc.priorityBest:SetText(ns.L("No one present matches the list."))
                 else
-                    cc.priorityBest:SetText("Join a group to see who matches.")
+                    cc.priorityBest:SetText(ns.L("Join a group to see who matches."))
                 end
             end
 
             if cc.priorityUnknown then
                 cc.priorityUnknown:SetText(unknown > 0
-                    and (unknown .. " member(s) report no specialisation")
+                    and ns.Lf("%s member(s) report no specialisation", unknown)
                     or "")
             end
         end

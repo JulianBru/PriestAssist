@@ -9,19 +9,15 @@ ns.RegisterConfigModule({
     title = "Reminder",
 
     Build = function(p, ctx)
-        local accent = ns.GetThemeAccentName()
         local controls = ns.frames.configControls
 
-        -- Section: Appearance
-        local secApp = ctx.SectionHeader(p, "Appearance")
+        -- Two columns since 2.0: how the text looks on the left, where and for
+        -- how long it shows on the right.
+        local cardApp = ctx.Card(p, "Appearance", { column = 1 })
 
-        -- Font + Outline (two columns)
-        local FONT_W    = math.floor(ctx.CONTENT_W * 0.55)
-        local OUTLINE_W = ctx.CONTENT_W - FONT_W - 8
-
-        controls.fontDropdown = ns.UI.CreateDropdown(p, FONT_W, 8)
-        controls.fontDropdown:SetPoint("TOPLEFT", secApp, "BOTTOMLEFT", 0, -32)
-        controls.fontDropdown:SetLabel("Font", accent)
+        controls.fontDropdown = ns.UI.CreateDropdown(cardApp, cardApp.width, 8)
+        cardApp:Row(controls.fontDropdown, "label")
+        controls.fontDropdown:SetLabel("Font")
         controls.fontDropdown:SetItems(ns.GetFontDropdownItems())
         controls.fontDropdown:SetOnSelect(function(value)
             local d = ns.GetDB()
@@ -29,9 +25,9 @@ ns.RegisterConfigModule({
             ns.ApplyReminderSettings()
         end)
 
-        controls.outlineDropdown = ns.UI.CreateDropdown(p, OUTLINE_W, 4)
-        controls.outlineDropdown:SetPoint("TOPLEFT", controls.fontDropdown, "TOPRIGHT", 8, 0)
-        controls.outlineDropdown:SetLabel("Outline", accent)
+        controls.outlineDropdown = ns.UI.CreateDropdown(cardApp, cardApp.width, 4)
+        cardApp:Row(controls.outlineDropdown, "label")
+        controls.outlineDropdown:SetLabel("Outline")
         controls.outlineDropdown:SetItems(ns.OUTLINE_OPTIONS)
         controls.outlineDropdown:SetOnSelect(function(value)
             local d = ns.GetDB()
@@ -40,9 +36,8 @@ ns.RegisterConfigModule({
         end)
 
         -- Font Size slider
-        controls.fontSizeSlider = ns.UI.CreateSlider(p, "Font Size", ctx.CONTENT_W - 2, 12, 40, 1, false, true)
-        controls.fontSizeSlider.label:SetColor(accent)
-        controls.fontSizeSlider:SetPoint("TOPLEFT", controls.fontDropdown, "BOTTOMLEFT", 1, -40)
+        controls.fontSizeSlider = ns.UI.CreateSlider(cardApp, "Font Size", cardApp.width - 2, 12, 40, 1, false, true)
+        cardApp:Row(controls.fontSizeSlider, "slider", 1)
         controls.fontSizeSlider:SetOnValueChanged(function(value)
             local d = ns.GetDB()
             d.reminderFontSize = value
@@ -51,11 +46,11 @@ ns.RegisterConfigModule({
         controls.fontSizeSlider:EnableMouseWheel(true)
 
         -- Section: Display
-        local secDisplay = ctx.SectionHeader(p, "Display", controls.fontSizeSlider, -30)
+        local cardDisplay = ctx.Card(p, "Display", { column = 2 })
 
-        controls.reminderStrata = ns.UI.CreateDropdown(p, ctx.CONTENT_W, 6)
-        controls.reminderStrata:SetPoint("TOPLEFT", secDisplay, "BOTTOMLEFT", 0, -32)
-        controls.reminderStrata:SetLabel("Frame Strata", accent)
+        controls.reminderStrata = ns.UI.CreateDropdown(cardDisplay, cardDisplay.width, 6)
+        cardDisplay:Row(controls.reminderStrata, "label")
+        controls.reminderStrata:SetLabel("Frame Strata")
         controls.reminderStrata:SetItems(ns.STRATA_OPTIONS)
         controls.reminderStrata:SetOnSelect(function(value)
             local d = ns.GetDB()
@@ -64,12 +59,11 @@ ns.RegisterConfigModule({
         end)
 
         -- Section: Timing
-        local secTiming = ctx.SectionHeader(p, "Timing", controls.reminderStrata, -14)
+        local cardTiming = ctx.Card(p, "Timing", { column = 2, below = cardDisplay })
 
         -- Fade Out Delay slider
-        controls.durationSlider = ns.UI.CreateSlider(p, "Fade Out Delay", ctx.CONTENT_W - 2, 1, 15, 1, false, true)
-        controls.durationSlider.label:SetColor(accent)
-        controls.durationSlider:SetPoint("TOPLEFT", secTiming, "BOTTOMLEFT", 1, -24)
+        controls.durationSlider = ns.UI.CreateSlider(cardTiming, "Fade Out Delay", cardTiming.width - 2, 1, 15, 1, false, true)
+        cardTiming:Row(controls.durationSlider, "slider", 1)
         controls.durationSlider:SetOnValueChanged(function(value)
             ns.GetDB().reminderDuration = value
         end)

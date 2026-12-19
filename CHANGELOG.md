@@ -1,5 +1,43 @@
 # Priest Assist
 
+## [2.0.0](https://github.com/JulianBru/PriestAssist/tree/v2.0.0)
+
+Merry Christmas! Our present this year is a new settings window for Priest Assist. We plan to keep the addon maintained in patch 12.2 as well. Happy holidays, and thank you for playing with it.
+
+### Added
+
+- A search field in the settings. It shows every card that mentions what you type, from all tabs at once.
+
+- The active profile is switched from a row at the bottom of the settings, on every tab.
+
+- The settings take the colour of your specialisation: purple for Shadow, blue for Discipline, gold for Holy. General has a switch for it; off, the window is white.
+
+- A line under the tabs says what the settings below apply to: every profile, or one profile and specialisation.
+
+### Changed
+
+- The settings window is redrawn: wider, darker, with rounded corners and its own font, Titillium Web.
+
+- Every tab is laid out as cards in two columns.
+
+- The Info buttons sit in the title of the card they explain.
+
+### Removed
+
+- The profile dropdown in the Macro tab. The row at the bottom of the settings does the same from every tab.
+
+### Fixed
+
+- German: the status lines, the buttons at the bottom of the settings and the What's New window are translated.
+
+- On Korean and Chinese clients, player names keep the client's font. Arial Narrow, which they were switched to, cannot draw them.
+
+- Names and lines with umlauts or accents keep their font. Only text in another script, such as Cyrillic, switches to Arial Narrow.
+
+### Updated
+
+- Marked as compatible with 12.1.7 and 12.2.0.
+
 ## [1.10.5](https://github.com/JulianBru/PriestAssist/tree/v1.10.5)
 
 ### Updated

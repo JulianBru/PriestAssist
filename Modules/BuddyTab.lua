@@ -12,8 +12,12 @@ ns.RegisterConfigModule({
         local accent = ns.GetThemeAccentName()
         local controls = ns.frames.configControls
 
-        local HALF = math.floor((ctx.CONTENT_W - 10) / 2)
-        local sec = ctx.SectionHeader(p, "Buddy Frame")
+        -- Three cards since 2.0: the frame itself on the left -- what it shows,
+        -- when, how big and where -- and the two ways it calls for attention
+        -- on the right, the glow and the sound.
+        local card = ctx.Card(p, "Buddy Frame",
+            { column = 1, info = function() ns.ShowBuddySpellHelp() end })
+        local HALF = math.floor((card.width - 10) / 2)
 
         -- Which spell each specialisation is watched for is the one thing about
         -- this feature nobody can guess, and the answer is twenty-six rows
@@ -22,70 +26,58 @@ ns.RegisterConfigModule({
         -- tabs put theirs, but they have nothing beside it -- here the first row
         -- of checkboxes runs the full width, and the checkbox is created later
         -- so it sat on top and swallowed every click meant for this button.
-        controls.buddySpellHelp = ns.UI.CreateButton(p, "Info", accent, 70, 20)
-        controls.buddySpellHelp:SetIcon(ns.INFO_ICON_PATH, 14)
-        controls.buddySpellHelp:SetPoint("TOPRIGHT", sec, "TOPRIGHT", 0, 4)
-        controls.buddySpellHelp:SetFrameLevel(p:GetFrameLevel() + 5)
-        controls.buddySpellHelp:SetOnClick(function() ns.ShowBuddySpellHelp() end)
+        controls.buddySpellHelp = card.info
 
-        controls.buddyEnabled = ns.UI.CreateCheckButton(p,
+        controls.buddyEnabled = ns.UI.CreateCheckButton(card,
             "Show the buddy frame",
             function(checked)
                 ns.GetDB().buddyFrame.enabled = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddyEnabled:SetClickWidth(HALF - 8)
-        controls.buddyEnabled:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -10)
+        card:Row(controls.buddyEnabled)
 
-        controls.buddyLocked = ns.UI.CreateCheckButton(p,
+        controls.buddyLocked = ns.UI.CreateCheckButton(card,
             "Lock the position",
             function(checked)
                 ns.GetDB().buddyFrame.locked = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddyLocked:SetClickWidth(HALF - 8)
-        controls.buddyLocked:SetPoint("TOPLEFT", controls.buddyEnabled,
-            "TOPLEFT", HALF, 0)
+        -- Two to a row, as they were before 2.0. Each is as wide as its own
+        -- label, so the left one does not reach under the right one.
+        controls.buddyLocked:SetPoint("TOPLEFT", controls.buddyEnabled, "TOPLEFT", HALF + 10, 0)
 
-        controls.buddyOwnName = ns.UI.CreateCheckButton(p,
+        controls.buddyOwnName = ns.UI.CreateCheckButton(card,
             "Show your own name",
             function(checked)
                 ns.GetDB().buddyFrame.showOwnName = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddyOwnName:SetClickWidth(HALF - 8)
-        controls.buddyOwnName:SetPoint("TOPLEFT", controls.buddyEnabled,
-            "BOTTOMLEFT", 0, -6)
+        card:Row(controls.buddyOwnName, 8)
 
-        controls.buddyTargetName = ns.UI.CreateCheckButton(p,
+        controls.buddyTargetName = ns.UI.CreateCheckButton(card,
             "Show the target's name",
             function(checked)
                 ns.GetDB().buddyFrame.showTargetName = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddyTargetName:SetClickWidth(HALF - 8)
-        controls.buddyTargetName:SetPoint("TOPLEFT", controls.buddyOwnName,
-            "TOPLEFT", HALF, 0)
+        controls.buddyTargetName:SetPoint("TOPLEFT", controls.buddyOwnName, "TOPLEFT", HALF + 10, 0)
 
         -- Its own row rather than beside the two names: those two are about
         -- what the frame shows, this one also decides whether something keeps
         -- running. Off means the script is taken off the frame, not skipped.
-        controls.buddyRangeCheck = ns.UI.CreateCheckButton(p,
+        controls.buddyRangeCheck = ns.UI.CreateCheckButton(card,
             "Show whether your target is in range",
             function(checked)
                 ns.GetDB().buddyFrame.rangeCheck = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddyRangeCheck:SetClickWidth(HALF - 8)
-        controls.buddyRangeCheck:SetPoint("TOPLEFT", controls.buddyOwnName,
-            "BOTTOMLEFT", 0, -6)
+        card:Row(controls.buddyRangeCheck, 8)
 
         -- Style and visibility, side by side: both answer "what does it look
         -- like and when", and neither needs the full width.
-        controls.buddyStyle = ns.UI.CreateDropdown(p, HALF - 4, 4)
-        controls.buddyStyle:SetPoint("TOPLEFT", controls.buddyRangeCheck,
-            "BOTTOMLEFT", 0, -34)
-        controls.buddyStyle:SetLabel("Style", accent)
+        controls.buddyStyle = ns.UI.CreateDropdown(card, HALF, 4)
+        card:Row(controls.buddyStyle, "label")
+        controls.buddyStyle:SetLabel("Style")
         controls.buddyStyle:SetItems({
             { value = "framed",    text = "Framed" },
             { value = "frameless", text = "Frameless" },
@@ -97,10 +89,10 @@ ns.RegisterConfigModule({
             ns.RefreshConfigPanel()
         end)
 
-        controls.buddyVisibility = ns.UI.CreateDropdown(p, HALF - 4, 4)
+        controls.buddyVisibility = ns.UI.CreateDropdown(card, HALF, 4)
         controls.buddyVisibility:SetPoint("TOPLEFT", controls.buddyStyle,
             "TOPRIGHT", 10, 0)
-        controls.buddyVisibility:SetLabel("Visible", accent)
+        controls.buddyVisibility:SetLabel("Visible")
         controls.buddyVisibility:SetItems({
             { value = "always",   text = "Always" },
             { value = "group",    text = "In a group" },
@@ -112,55 +104,49 @@ ns.RegisterConfigModule({
             ns.ApplyBuddyFrameSettings()
         end)
 
-        controls.buddyStyleNote = ns.UI.CreateFontString(p,
+        controls.buddyStyleNote = ns.UI.CreateFontString(card,
             "Unlocked, the frame keeps its box and ignores the visibility rule, "
             .. "so you can always find it to move it.", "textDim", "FONT_SMALL")
-        controls.buddyStyleNote:SetPoint("TOPLEFT", controls.buddyStyle,
-            "BOTTOMLEFT", 1, -8)
-        controls.buddyStyleNote:SetWidth(ctx.CONTENT_W - 2)
+        card:Row(controls.buddyStyleNote, 10, 1)
+        controls.buddyStyleNote:SetWidth(card.width - 2)
         controls.buddyStyleNote:SetJustifyH("LEFT")
 
-        controls.buddyScale = ns.UI.CreateSlider(p, "Scale", ctx.CONTENT_W - 2,
+        controls.buddyScale = ns.UI.CreateSlider(card, "Scale", card.width - 2,
             50, 150, 5, true, true)
-        controls.buddyScale.label:SetColor(accent)
-        controls.buddyScale:SetPoint("TOPLEFT", controls.buddyStyleNote,
-            "BOTTOMLEFT", 0, -32)
+        card:Row(controls.buddyScale, "slider", 1)
         controls.buddyScale:SetOnValueChanged(function(value)
             ns.GetDB().buddyFrame.scale = value / 100
             ns.ApplyBuddyFrameSettings()
         end)
         controls.buddyScale:EnableMouseWheel(true)
 
-        -- Not "Reset Position": the panel footer already has a button by that
-        -- name, and the two do different things.
-        controls.buddySpacing = ns.UI.CreateSlider(p, "Icon Spacing", ctx.CONTENT_W - 2,
+        controls.buddySpacing = ns.UI.CreateSlider(card, "Icon Spacing", card.width - 2,
             0, 120, 2, false, true)
-        controls.buddySpacing.label:SetColor(accent)
-        controls.buddySpacing:SetPoint("TOPLEFT", controls.buddyScale,
-            "BOTTOMLEFT", 0, -34)
+        card:Row(controls.buddySpacing, "slider", 1)
         controls.buddySpacing:SetOnValueChanged(function(value)
             ns.GetDB().buddyFrame.spacing = value
             ns.ApplyBuddyFrameSettings()
         end)
         controls.buddySpacing:EnableMouseWheel(true)
 
-        controls.buddyReset = ns.UI.CreateButton(p, "Reset Buddy Position", accent, 160, 22)
-        controls.buddyReset:SetPoint("TOPLEFT", controls.buddySpacing,
-            "BOTTOMLEFT", -1, -28)
+        -- Not "Reset Position": the panel footer already has a button by that
+        -- name, and the two do different things.
+        controls.buddyReset = ns.UI.CreateButton(card, "Reset Buddy Position", accent, 170, 26)
+        card:Row(controls.buddyReset, 16)
         controls.buddyReset:SetScript("OnClick", function()
             ns.ResetBuddyFramePosition()
         end)
 
         -- Glow
-        local secGlow = ctx.SectionHeader(p, "Glow", controls.buddyReset, -20)
+        local cardGlow = ctx.Card(p, "Glow", { column = 2 })
 
-        controls.buddyGlowIntro = ns.UI.CreateFontString(p,
+        controls.buddyGlowIntro = ns.UI.CreateFontString(cardGlow,
             "A dashed line travels around the target's icon for exactly as long "
             .. "as their cooldown runs. It is the signal to press Power Infusion, "
             .. "so nothing here looks different until one does.",
             "textDim", "FONT_SMALL")
-        controls.buddyGlowIntro:SetPoint("TOPLEFT", secGlow, "BOTTOMLEFT", 1, -10)
-        controls.buddyGlowIntro:SetWidth(ctx.CONTENT_W - 2)
+        cardGlow:Row(controls.buddyGlowIntro, 12, 1)
+        controls.buddyGlowIntro:SetWidth(cardGlow.width - 2)
         controls.buddyGlowIntro:SetJustifyH("LEFT")
 
         -- The dropdown is placed first and the checkbox hangs off it, because a
@@ -168,10 +154,8 @@ ns.RegisterConfigModule({
         -- checkbox put that label back up into the paragraph above -- and the
         -- paragraph is two lines, so nothing showed the collision until it was
         -- on screen. The 34 is the same clearance the Style row uses.
-        controls.buddyGlowColor = ns.UI.CreateDropdown(p, HALF - 4, 4)
-        controls.buddyGlowColor:SetPoint("TOPLEFT", controls.buddyGlowIntro,
-            "BOTTOMLEFT", HALF, -34)
-        controls.buddyGlowColor:SetLabel("Glow Color", accent)
+        controls.buddyGlowColor = ns.UI.CreateDropdown(cardGlow, cardGlow.width, 4)
+        controls.buddyGlowColor:SetLabel("Glow Color")
         controls.buddyGlowColor:SetItems({
             { value = "gold",   text = "Gold" },
             { value = "white",  text = "White" },
@@ -184,23 +168,20 @@ ns.RegisterConfigModule({
 
         -- Hung off the dropdown's button so the two line up whatever the label
         -- above it needs.
-        controls.buddyGlow = ns.UI.CreateCheckButton(p,
+        controls.buddyGlow = ns.UI.CreateCheckButton(cardGlow,
             "Show the glow",
             function(checked)
                 ns.GetDB().buddyFrame.glow = checked and true or false
                 ns.RebuildBuddyFrame()
             end)
-        controls.buddyGlow:SetPoint("LEFT",
-            controls.buddyGlowColor.button, "LEFT", -HALF, 0)
 
-        -- Sound, in the same section as the glow: both answer "how does it tell
-        -- me", and this one is the version that works while you are looking
-        -- somewhere else. Same arrangement as the row above -- dropdown first
-        -- because it carries its label overhead, checkbox hung off it.
-        controls.buddySoundPick = ns.UI.CreateDropdown(p, HALF - 4, 8)
-        controls.buddySoundPick:SetPoint("TOPLEFT", controls.buddyGlowColor,
-            "BOTTOMLEFT", 0, -34)
-        controls.buddySoundPick:SetLabel("Sound", accent)
+        -- Sound, in a card of its own under the glow: both answer "how does it
+        -- tell me", and this one is the version that works while you are
+        -- looking somewhere else.
+        local cardSound = ctx.Card(p, "Sound", { column = 2, below = cardGlow })
+
+        controls.buddySoundPick = ns.UI.CreateDropdown(cardSound, cardSound.width, 8)
+        controls.buddySoundPick:SetLabel("Sound")
         controls.buddySoundPick:SetOnSelect(function(value)
             ns.GetDB().buddyFrame.soundName = value
             ns.ApplyBuddyFrameSettings()
@@ -214,14 +195,21 @@ ns.RegisterConfigModule({
             end
         end)
 
-        controls.buddySound = ns.UI.CreateCheckButton(p,
+        controls.buddySound = ns.UI.CreateCheckButton(cardSound,
             "Play a sound when their cooldown starts",
             function(checked)
                 ns.GetDB().buddyFrame.sound = checked and true or false
                 ns.ApplyBuddyFrameSettings()
             end)
-        controls.buddySound:SetPoint("LEFT",
-            controls.buddySoundPick.button, "LEFT", -HALF, 0)
+
+        -- Each switch above the choice it switches. They were side by side,
+        -- the checkbox left of its dropdown, which needs twice the width a
+        -- card has. Placed here at the end because the dropdowns are built
+        -- before their checkboxes.
+        cardGlow:Row(controls.buddyGlow)
+        cardGlow:Row(controls.buddyGlowColor, "label")
+        cardSound:Row(controls.buddySound)
+        cardSound:Row(controls.buddySoundPick, "label")
     end,
     -- Moved out of ns.RefreshConfigPanel with 6.7. The body is unchanged; the
     -- four values it used to read from that function's scope arrive in `state`.

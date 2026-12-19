@@ -19,26 +19,17 @@ ns.RegisterConfigModule({
         -- refused with "bad argument #1".
         local sr, sg, sb = ns.UI.GetColorRGB("separator")
 
-        local sec = ctx.SectionHeader(p, "Current Target")
+        -- Two columns since 2.0. Left is what the addon does for you right
+        -- now and how it behaves; right is where the target comes from, in the
+        -- order the sources outrank each other, and the macros below them.
+        local cardTarget = ctx.Card(p, "Current Target", { column = 1 })
 
         -- Above the settings rather than below them: it is the answer to the
         -- question people open this panel with.
-        local preview = CreateFrame("Frame", nil, p,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
-        preview:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -10)
-        preview:SetSize(ctx.CONTENT_W, 52)
-
-        if preview.SetBackdrop then
-            preview:SetBackdrop({
-                bgFile   = "Interface\\Buttons\\WHITE8x8",
-                edgeFile = "Interface\\Buttons\\WHITE8x8",
-                edgeSize = 1,
-                insets   = { left = 1, right = 1, top = 1, bottom = 1 },
-            })
-            local wr, wg, wb = ns.UI.GetColorRGB("bgWidget")
-            preview:SetBackdropColor(wr, wg, wb, 1)
-            preview:SetBackdropBorderColor(sr, sg, sb, 1)
-        end
+        local preview = CreateFrame("Frame", nil, cardTarget)
+        cardTarget:Row(preview)
+        preview:SetSize(cardTarget.width, 52)
+        ns.UI.SkinFrame(preview, "bgWidget", "border", 5)
 
         controls.previewFrame = preview
 
@@ -46,22 +37,21 @@ ns.RegisterConfigModule({
         -- otherwise a grey box with grey text in a panel full of grey boxes,
         -- and this is the one line that should be findable without reading.
         controls.previewStripe = preview:CreateTexture(nil, "ARTWORK")
-        controls.previewStripe:SetPoint("TOPLEFT", preview, "TOPLEFT", 1, -1)
-        controls.previewStripe:SetPoint("BOTTOMLEFT", preview, "BOTTOMLEFT", 1, 1)
+        -- Short of the corners by their radius: the box is rounded since 2.0
+        -- and a stripe running the full height would stick out of both.
+        controls.previewStripe:SetPoint("TOPLEFT", preview, "TOPLEFT", 1, -5)
+        controls.previewStripe:SetPoint("BOTTOMLEFT", preview, "BOTTOMLEFT", 1, 5)
         controls.previewStripe:SetWidth(3)
 
-        local iconHolder = CreateFrame("Frame", nil, preview,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local iconHolder = CreateFrame("Frame", nil, preview)
         iconHolder:SetSize(32, 32)
         iconHolder:SetPoint("LEFT", preview, "LEFT", 12, 0)
 
-        if iconHolder.SetBackdrop then
-            iconHolder:SetBackdrop({
-                edgeFile = "Interface\\Buttons\\WHITE8x8",
-                edgeSize = 1,
-            })
-            iconHolder:SetBackdropBorderColor(sr, sg, sb, 1)
-        end
+        -- The icon's one-pixel frame: a filled square behind an icon that is
+        -- inset by one. It was a backdrop edge until 2.0.
+        local iconEdge = iconHolder:CreateTexture(nil, "BACKGROUND")
+        iconEdge:SetAllPoints()
+        iconEdge:SetColorTexture(sr, sg, sb, 1)
 
         controls.previewIcon = iconHolder:CreateTexture(nil, "ARTWORK")
         controls.previewIcon:SetPoint("TOPLEFT", 1, -1)
@@ -82,9 +72,9 @@ ns.RegisterConfigModule({
         controls.previewSource:SetJustifyH("RIGHT")
         controls.previewSource:SetWordWrap(false)
 
-        sec = ctx.SectionHeader(p, "General", preview, -22)
+        local cardGeneral = ctx.Card(p, "General", { column = 1, below = cardTarget })
 
-        controls.reminderEnabled = ns.UI.CreateCheckButton(p,
+        controls.reminderEnabled = ns.UI.CreateCheckButton(cardGeneral,
             "Show raid and dungeon reminder",
             function(checked)
                 ns.GetDB().reminderEnabled = checked and true or false
@@ -94,27 +84,27 @@ ns.RegisterConfigModule({
         -- left pair's labels are short and the right pair's are long, and equal
         -- halves would clip "Warn on ready check if your target is missing" by
         -- a few pixels at any panel width worth having.
-        local COL_R = 274
+        -- One below the other since 2.0. They were pairs side by side, 274
+        -- apart, which a card half the window wide has no room for.
+        cardGeneral:Row(controls.reminderEnabled)
 
-        controls.reminderEnabled:SetPoint("TOPLEFT", sec, "BOTTOMLEFT", 0, -14)
-
-        controls.validateTarget = ns.UI.CreateCheckButton(p,
+        controls.validateTarget = ns.UI.CreateCheckButton(cardGeneral,
             "Warn on ready check if your target is missing",
             function(checked)
                 ns.GetDB().validateTargetOnReadyCheck = checked and true or false
             end)
-        controls.validateTarget:SetPoint("TOPLEFT", controls.reminderEnabled, "TOPLEFT", COL_R, 0)
+        cardGeneral:Row(controls.validateTarget, 8)
 
-        controls.minimapEnabled = ns.UI.CreateCheckButton(p,
+        controls.minimapEnabled = ns.UI.CreateCheckButton(cardGeneral,
             "Show minimap button",
             function(checked)
                 local d = ns.GetDB()
                 d.minimap.hidden = not checked
                 ns.UpdateMinimapButtonVisibility()
             end)
-        controls.minimapEnabled:SetPoint("TOPLEFT", controls.reminderEnabled, "BOTTOMLEFT", 0, -12)
+        cardGeneral:Row(controls.minimapEnabled, 8)
 
-        controls.muteChat = ns.UI.CreateCheckButton(p,
+        controls.muteChat = ns.UI.CreateCheckButton(cardGeneral,
             "Silence chat messages from PriestAssist",
             function(checked)
                 -- Said before the flag takes effect, or the confirmation would
@@ -130,15 +120,35 @@ ns.RegisterConfigModule({
                     ns.Print("Chat messages are back on.", "A5AAD9")
                 end
             end)
-        controls.muteChat:SetPoint("TOPLEFT", controls.minimapEnabled, "TOPLEFT", COL_R, 0)
+        cardGeneral:Row(controls.muteChat, 8)
+
+        -- ── Appearance ────────────────────────────────────────────────────────
+        -- Its own card, bottom left: how the panel looks is not about Power
+        -- Infusion, and the other settings in this column are.
+        local cardLook = ctx.Card(p, "Appearance", { column = 1, below = cardGeneral })
+
+        controls.specColors = ns.UI.CreateCheckButton(cardLook,
+            "Use the colour of your specialisation",
+            function(checked)
+                ns.GetDB().useSpecColors = checked and true or false
+                ns.ApplyThemeAccent()
+            end)
+        cardLook:Row(controls.specColors)
+
+        -- Says what the box is doing right now, like the two hints in the
+        -- right column. Filled in by Refresh.
+        controls.specColorsHint = ns.UI.CreateFontString(cardLook, "", "textDim", "FONT_SMALL")
+        cardLook:Row(controls.specColorsHint, 6)
+        controls.specColorsHint:SetWidth(cardLook.width)
+        controls.specColorsHint:SetJustifyH("LEFT")
 
         -- ── Raid note ─────────────────────────────────────────────────────────
-        -- Anchored to the left column: the right one ends at the same height,
-        -- and using it would tie the section below to whichever pair happens to
-        -- be listed last.
-        local secNote = ctx.SectionHeader(p, "Raid Note", controls.minimapEnabled, -22)
+        -- The note format is the one thing about this feature nobody can guess,
+        -- so the example sits one click away rather than in the readme.
+        local cardNote = ctx.Card(p, "Raid Note", { column = 2, info = function() ns.ShowNoteHelp() end })
+        controls.noteHelp = cardNote.info
 
-        controls.useNoteAssignment = ns.UI.CreateCheckButton(p,
+        controls.useNoteAssignment = ns.UI.CreateCheckButton(cardNote,
             "Take the Power Infusion target from the raid note",
             function(checked)
                 ns.GetDB().useNoteAssignment = checked and true or false
@@ -150,28 +160,27 @@ ns.RegisterConfigModule({
 
                 ns.RefreshConfigPanel()
             end)
-        controls.useNoteAssignment:SetPoint("TOPLEFT", secNote, "BOTTOMLEFT", 0, -14)
+        cardNote:Row(controls.useNoteAssignment)
 
-        -- The note format is the one thing about this feature nobody can guess,
-        -- so the example sits one click away rather than in the readme.
-        controls.noteHelp = ns.UI.CreateButton(p, "Info", accent, 76, 24)
-        controls.noteHelp:SetIcon(ns.INFO_ICON_PATH, 16)
-        controls.noteHelp:SetPoint("TOPRIGHT", secNote, "BOTTOMRIGHT", 0, -11)
-        controls.noteHelp:SetOnClick(function() ns.ShowNoteHelp() end)
-
-        controls.noteStatus = ns.UI.CreateFontString(p, "", "textDim", "FONT_SMALL")
-        controls.noteStatus:SetPoint("TOPLEFT", controls.useNoteAssignment, "BOTTOMLEFT", 0, -8)
-        controls.noteStatus:SetWidth(ctx.CONTENT_W)
+        controls.noteStatus = ns.UI.CreateFontString(cardNote, "", "textDim", "FONT_SMALL")
+        cardNote:Row(controls.noteStatus, 8)
+        controls.noteStatus:SetWidth(cardNote.width)
         controls.noteStatus:SetJustifyH("LEFT")
         controls.noteStatus:SetSpacing(3)
 
-        -- Named after the tab it draws from, the same way the section above is
+        -- Named after the tab it draws from, the same way the card above is
         -- named after the raid note: heading says where the target comes from,
         -- checkbox says what happens. Below the note, because the note outranks
         -- it -- reading order matches the order they apply in.
-        local secAuto = ctx.SectionHeader(p, "Damage Gain", controls.noteStatus, -22)
+        --
+        -- The most machinery of any feature here -- ranking, hero talents,
+        -- precedence, priest-to-priest comms -- and a status line cannot carry
+        -- it, hence the Info button.
+        local cardGain = ctx.Card(p, "Damage Gain",
+            { column = 2, below = cardNote, info = function() ns.ShowDamageGainHelp() end })
+        controls.autoAssignHelp = cardGain.info
 
-        controls.autoAssign = ns.UI.CreateCheckButton(p,
+        controls.autoAssign = ns.UI.CreateCheckButton(cardGain,
             "Take the Power Infusion target from the Damage Gain list",
             function(checked)
                 ns.GetDB().autoAssignTarget = checked and true or false
@@ -182,18 +191,11 @@ ns.RegisterConfigModule({
 
                 ns.RefreshConfigPanel()
             end)
-        controls.autoAssign:SetPoint("TOPLEFT", secAuto, "BOTTOMLEFT", 0, -14)
+        cardGain:Row(controls.autoAssign)
 
-        -- The most machinery of any feature here -- ranking, hero talents,
-        -- precedence, priest-to-priest comms -- and a status line cannot carry it.
-        controls.autoAssignHelp = ns.UI.CreateButton(p, "Info", accent, 76, 24)
-        controls.autoAssignHelp:SetIcon(ns.INFO_ICON_PATH, 16)
-        controls.autoAssignHelp:SetPoint("TOPRIGHT", secAuto, "BOTTOMRIGHT", 0, -11)
-        controls.autoAssignHelp:SetOnClick(function() ns.ShowDamageGainHelp() end)
-
-        controls.autoAssignStatus = ns.UI.CreateFontString(p, "", "textDim", "FONT_SMALL")
-        controls.autoAssignStatus:SetPoint("TOPLEFT", controls.autoAssign, "BOTTOMLEFT", 0, -8)
-        controls.autoAssignStatus:SetWidth(ctx.CONTENT_W)
+        controls.autoAssignStatus = ns.UI.CreateFontString(cardGain, "", "textDim", "FONT_SMALL")
+        cardGain:Row(controls.autoAssignStatus, 8)
+        controls.autoAssignStatus:SetWidth(cardGain.width)
         controls.autoAssignStatus:SetJustifyH("LEFT")
         controls.autoAssignStatus:SetSpacing(3)
 
@@ -201,31 +203,32 @@ ns.RegisterConfigModule({
         -- label above it and costs 54px on a tab that had none to spare, and
         -- "off" and "lead only" are not really the same kind of choice anyway --
         -- one is whether to take part, the other is from whom.
-        controls.answerTop = ns.UI.CreateCheckButton(p,
+        controls.answerTop = ns.UI.CreateCheckButton(cardGain,
             "Answer !pa top in chat",
             function(checked)
                 ns.GetDB().answerTopRequests = checked and "everyone" or "nobody"
                 ns.RefreshConfigPanel()
             end)
-        controls.answerTop:SetPoint("TOPLEFT", controls.autoAssignStatus, "BOTTOMLEFT", 0, -10)
+        cardGain:Row(controls.answerTop, 10)
 
-        controls.answerTopLeadOnly = ns.UI.CreateCheckButton(p,
+        controls.answerTopLeadOnly = ns.UI.CreateCheckButton(cardGain,
             "Only from lead and assist",
             function(checked)
                 ns.GetDB().answerTopRequests = checked and "leadassist" or "everyone"
                 ns.RefreshConfigPanel()
             end)
-        controls.answerTopLeadOnly:SetPoint("TOPLEFT", controls.answerTop, "TOPLEFT", COL_R, 0)
+        controls.answerTopLeadOnly:SetPoint("TOPLEFT", controls.answerTop, "TOPLEFT",
+            math.floor(cardGain.width / 2), 0)
 
         -- Global on purpose: there are exactly two macros, they cannot change
         -- tab per zone without losing their action bar placement.
-        local secMacros = ctx.SectionHeader(p, "Macros", controls.answerTop, -26)
+        local cardMacros = ctx.Card(p, "Macros", { column = 2, below = cardGain })
 
-        controls.macroScope = ns.UI.CreateDropdown(p, ctx.CONTENT_W, 4)
+        controls.macroScope = ns.UI.CreateDropdown(cardMacros, cardMacros.width, 4)
         -- The dropdown's own label is drawn 6px above it, so anchoring at -20
         -- put "Macro Tab" straight through the "MACROS" heading. This clears it.
-        controls.macroScope:SetPoint("TOPLEFT", secMacros, "BOTTOMLEFT", 0, -32)
-        controls.macroScope:SetLabel("Macro Tab", accent)
+        cardMacros:Row(controls.macroScope, "label")
+        controls.macroScope:SetLabel("Macro Tab")
         controls.macroScope:SetItems(ns.MACRO_SCOPE_OPTIONS)
         controls.macroScope:SetOnSelect(function(value)
             local d = ns.GetDB()
@@ -245,6 +248,12 @@ ns.RegisterConfigModule({
 
         if cc.reminderEnabled     then cc.reminderEnabled:SetChecked(db.reminderEnabled and true or false) end
         if cc.minimapEnabled      then cc.minimapEnabled:SetChecked(not (db.minimap and db.minimap.hidden)) end
+        if cc.specColors          then cc.specColors:SetChecked(db.useSpecColors ~= false) end
+        if cc.specColorsHint then
+            cc.specColorsHint:SetText(ns.L(db.useSpecColors ~= false
+                and "The window follows Shadow, Discipline or Holy."
+                or "Off. The window uses plain white."))
+        end
         if cc.useNoteAssignment   then cc.useNoteAssignment:SetChecked(db.useNoteAssignment and true or false) end
         if cc.previewName then
             local view = ns.GetAssignmentOverview()
@@ -260,9 +269,9 @@ ns.RegisterConfigModule({
                 SetPreviewIcon(cc.previewIcon, nil, nil)
                 cc.previewIcon:SetDesaturated(true)
                 cc.previewStripe:SetColorTexture(dimR, dimG, dimB, 0.5)
-                cc.previewName:SetTextSafe("No target")
+                cc.previewName:SetTextSafe(ns.L("No target"))
                 cc.previewName:SetColor("textDim")
-                cc.previewDetail:SetTextSafe("Target somebody and press /pa, or let the Damage Gain tab choose.")
+                cc.previewDetail:SetTextSafe(ns.L("Target somebody and press /pa, or let the Damage Gain tab choose."))
                 cc.previewSource:SetText("")
             else
                 SetPreviewIcon(cc.previewIcon, view.icon, view.classFile)
@@ -302,20 +311,20 @@ ns.RegisterConfigModule({
                     local absolute = ns.FormatAbsoluteGain(view.dps)
                     detail[#detail + 1] = string.format("%.2f%%", view.gain) ..
                         (absolute ~= "" and (" / " .. absolute) or "") ..
-                        (view.exact and "" or " (hero talent unknown)")
+                        (view.exact and "" or ns.L(" (hero talent unknown)"))
                 end
 
                 if not view.present then
-                    detail[#detail + 1] = "not in your group"
+                    detail[#detail + 1] = ns.L("not in your group")
                 elseif not view.online then
                     detail[#detail + 1] = "offline"
                 elseif #detail == 0 then
-                    detail[#detail + 1] = "specialisation not known yet"
+                    detail[#detail + 1] = ns.L("specialisation not known yet")
                 end
 
                 cc.previewDetail:SetTextSafe(table.concat(detail, "  -  "))
                 cc.previewDetail:SetColor(view.present and "textDim" or "danger")
-                cc.previewSource:SetText(view.sourceLabel or "")
+                cc.previewSource:SetText(ns.L(view.sourceLabel or ""))
             end
         end
         if cc.validateTarget      then cc.validateTarget:SetChecked(db.validateTargetOnReadyCheck and true or false) end
@@ -331,22 +340,23 @@ ns.RegisterConfigModule({
         end
         if cc.muteChat            then cc.muteChat:SetChecked(db.muteChat and true or false) end
         if cc.autoAssignStatus then
-            cc.autoAssignStatus:SetText(db.autoAssignTarget
+            cc.autoAssignStatus:SetText(ns.L(db.autoAssignTarget
                 and "Assigns whoever gains the most from your Power Infusion and keeps it " ..
                     "current as the group changes. /pa, the raid note and another priest's " ..
                     "claim all take precedence."
-                or "Off. See the Damage Gain tab for the ranking, or assign once with /pa auto.")
+                or "Off. See the Damage Gain tab for the ranking, or assign once with /pa auto."))
         end
         if cc.noteStatus then
             local sources = ns.GetRaidNoteSources()
 
             if not db.useNoteAssignment then
-                cc.noteStatus:SetText("Only applies in raids. Expects lines like \"PI: YourName TargetName\".")
+                cc.noteStatus:SetText(ns.L("Only applies in raids. Expects lines like \"PI: YourName TargetName\"."))
             elseif #sources == 0 then
-                cc.noteStatus:SetText("Neither MRT nor NorthernSkyRaidTools is enabled, so there is no note to read.")
+                cc.noteStatus:SetText(ns.L("Neither MRT nor NorthernSkyRaidTools is enabled, so there is no note to read."))
             else
-                cc.noteStatus:SetText("Reading from " .. table.concat(sources, " and ") ..
-                    " on ready check, pull and roster changes. /pa still overrides it.")
+                cc.noteStatus:SetText(ns.Lf(
+                    "Reading from %s on ready check, pull and roster changes. /pa still overrides it.",
+                    table.concat(sources, ns.L(" and "))))
             end
         end
         if cc.macroScope          then cc.macroScope:SetSelectedValue(db.macroScope or ns.DEFAULTS.macroScope) end

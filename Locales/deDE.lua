@@ -24,7 +24,11 @@ L["Info"] = "Info"
 L["Open PriestAssist"] = "PriestAssist öffnen"
 L["Assignment"] = "Zuweisung"
 L["Assign"] = "Zuweisen"
-L["Editing"] = "Bearbeitet"
+L["Search..."] = "Suchen..."
+L["Search results (%d)"] = "Suchergebnisse (%d)"
+L["No setting matches this search."] = "Keine Einstellung passt zu dieser Suche."
+L["Reset Position"] = "Position zurücksetzen"
+L["Update Macro"] = "Makro aktualisieren"
 L["None"] = "Keine"
 L["Always"] = "Immer"
 L["Medium"] = "Mittel"
@@ -55,12 +59,51 @@ L["GLOW"] = "Glow"
 L["Show the glow"] = "Glow anzeigen"
 L["Sound"] = "Ton"
 L["What's New"] = "Neuigkeiten"
+L["WHAT'S NEW"] = "Neuigkeiten"
+L["Shown once after every update. This is the way back to it."] =
+    "Erscheint einmal nach jedem Update. Hier kommst du wieder hin."
+L["World of Warcraft addon for Power Infusion"] = "World-of-Warcraft-Addon für Seele der Macht"
+L["PriestAssist keeps your Power Infusion macro pointed at the player you want to buff, and reminds you to set it when you zone into a raid or dungeon. It maintains one macro for Power Infusion and one for Voidform, both rebuilt whenever you change target."] =
+    "PriestAssist hält dein Makro für Seele der Macht auf den Spieler gerichtet, den du stärken willst, und erinnert dich daran, ein Ziel zu setzen, wenn du einen Raid oder Dungeon betrittst. Es pflegt ein Makro für Seele der Macht und eines für Leerengestalt, beide werden neu gebaut, sobald du das Ziel wechselst."
+
+-- What's New, 2.0. One window, replaced with every release like its English
+-- original in Modules/WhatsNew.lua.
+L["Priest Assist: What's new in 2.0"] = "Priest Assist: Neu in 2.0"
+L["Merry Christmas from Priest Assist! Our present this year is a new settings window. What it sets has not changed: every option is still there, under the tab it was on."] =
+    "Frohe Weihnachten von Priest Assist! Unser Geschenk dieses Jahr ist ein neues Einstellungsfenster. Was es einstellt, hat sich nicht geändert: Jede Option ist noch da, unter dem Reiter, auf dem sie war."
+L["CARDS IN TWO COLUMNS"] = "Karten in zwei Spalten"
+L["The window is wider, and each tab groups its options into cards. The Info buttons sit in the title of the card they explain."] =
+    "Das Fenster ist breiter, und jeder Reiter fasst seine Optionen in Karten zusammen. Die Info-Knöpfe sitzen im Titel der Karte, die sie erklären."
+L["SEARCH"] = "Suche"
+L["Type into the field at the top and every card that mentions it shows, from all tabs at once. The options work right there."] =
+    "Tippe oben ins Feld, und jede Karte, in der das Wort vorkommt, erscheint, aus allen Reitern zugleich. Die Optionen funktionieren direkt dort."
+L["PROFILES AT THE BOTTOM"] = "Profile unten"
+L["The row at the bottom switches the active profile, whichever tab you are on."] =
+    "Die Leiste unten wechselt das aktive Profil, egal auf welchem Reiter du bist."
+L["THE COLOUR OF YOUR SPECIALISATION"] = "Die Farbe deiner Spezialisierung"
+L["Purple for Shadow, blue for Discipline, gold for Holy. The Appearance card in the General tab turns it off, and the window is white."] =
+    "Lila für Schatten, Blau für Disziplin, Gold für Heilig. Die Karte Aussehen im Reiter Allgemein schaltet das ab, dann ist das Fenster weiß."
+L["Your settings, macros and profiles carried over unchanged. We plan to keep Priest Assist maintained in patch 12.2 as well. Happy holidays!"] =
+    "Deine Einstellungen, Makros und Profile wurden unverändert übernommen. Wir planen, Priest Assist auch in Patch 12.2 weiter zu pflegen. Schöne Feiertage!"
 L["Play a sound when their cooldown starts"] = "Ton abspielen, wenn ihr Cooldown startet"
 L["Glow Color"] = "Glow-Farbe"
 L["Gold"] = "Gold"
 L["White"] = "Weiß"
 L["Red"] = "Rot"
 L["Tracked cooldowns"] = "Verfolgte Cooldowns"
+L["Also watched: %s"] = "Auch beobachtet: %s"
+L["Deathmark itself lands on the enemy. This talent buff runs with it."] =
+    "Todesmal selbst landet auf dem Gegner. Dieser Talent-Buff läuft gleichzeitig."
+L["Only the flight carries an aura, so it shows for about six seconds."] =
+    "Nur der Flug trägt eine Aura, sie ist deshalb etwa sechs Sekunden zu sehen."
+L["Malevolence is the Hellcaller alternative."] =
+    "Malevolence ist die Hellcaller-Alternative."
+L["Applied by Summon Demonic Tyrant, and drawn with its own odd icon."] =
+    "Kommt von Dämonischen Tyrannen beschwören und hat ein eigenes, seltsames Symbol."
+L["Summon Infernal buffs nobody, so a talent that comes with it is used."] =
+    "Höllenbestie beschwören stärkt niemanden, deshalb wird ein Talent verwendet, das damit einhergeht."
+L["Two Power Infusions do not stack. At about 15 seconds left theirs has run out, which is when yours is worth giving."] =
+    "Zwei Seelen der Macht stapeln nicht. Bei etwa 15 Sekunden Rest ist ihre ausgelaufen, dann lohnt sich deine."
 L["NOT TRACKED"] = "Nicht verfolgt"
 L["Buddy frame off."] = "Buddy-Fenster aus."
 
@@ -83,6 +126,14 @@ L["Thick Outline"] = "Dicke Umrandung"
 L["Frame Strata"] = "Frame Strata"
 L["Fade Out Delay"] = "Verzögerung beim Ausblenden"
 L["Show minimap button"] = "Minimap-Button anzeigen"
+L["Macros of the specialisation you are editing"] = "Makros der Spezialisierung, die du bearbeitest"
+L["Active profile: %s"] = "Aktives Profil: %s"
+L["Profile: %s"] = "Profil: %s"
+L["Profile: %s / %s"] = "Profil: %s / %s"
+L["All profiles (the same in every profile)"] = "Alle Profile (in jedem Profil gleich)"
+L["Use the colour of your specialisation"] = "Farbe deiner Spezialisierung verwenden"
+L["The window follows Shadow, Discipline or Holy."] = "Das Fenster folgt Schatten, Disziplin oder Heilig."
+L["Off. The window uses plain white."] = "Aus. Das Fenster ist schlicht weiß."
 
 -- ─── Macro ───────────────────────────────────────────────────────────────────
 
@@ -90,6 +141,8 @@ L["Macro Tab"] = "Makro-Tab"
 L["Trinket"] = "Schmuckstück"
 L["Combat Potion"] = "Kampftrank"
 L["Potion Priority"] = "Trankreihenfolge"
+L["Potion goes in"] = "Trank kommt in"
+L["Also in this macro"] = "Auch in diesem Makro"
 L["Max rank first"] = "Höchster Rang zuerst"
 L["Rank 1 first"] = "Rang 1 zuerst"
 L["Top slot (13)"] = "Oberer Platz (13)"
@@ -136,10 +189,52 @@ L["APPEARANCE"] = "Aussehen"
 L["TIMING"] = "Zeitverhalten"
 L["MACROS"] = "Makros"
 L["MACRO TEXT"] = "Makrotext"
+L["SHARED"] = "Gemeinsam"
 L["PROFILE"] = "Profil"
 L["PROFILES"] = "Profile"
 L["AUTOMATIC SWITCHING"] = "Automatischer Wechsel"
 L["CURRENT TARGET"] = "Aktuelles Ziel"
+L["No target"] = "Kein Ziel"
+
+L["Target somebody and press /pa, or let the Damage Gain tab choose."] =
+    "Nimm ein Ziel und tippe /pa, oder lass Damage Gain entscheiden."
+L[" (hero talent unknown)"] = " (Heldentalent unbekannt)"
+L["not in your group"] = "nicht in deiner Gruppe"
+L["specialisation not known yet"] = "Spezialisierung noch nicht bekannt"
+L["Best in your raid: %s"] = "Bester in deinem Raid: %s"
+
+L["set by you"] = "von dir gesetzt"
+L["from the raid note"] = "aus der Raid Note"
+L["picked automatically"] = "automatisch gewählt"
+L["Assigns whoever gains the most from your Power Infusion and keeps it current as the group changes. /pa, the raid note and another priest's claim all take precedence."] =
+    "Weist zu, wer am meisten von deiner Seele der Macht gewinnt, und hält das aktuell, wenn sich die Gruppe ändert. /pa, die Raid Note und der Anspruch eines anderen Priesters gehen vor."
+L["Off. See the Damage Gain tab for the ranking, or assign once with /pa auto."] =
+    "Aus. Die Rangliste steht im Reiter Damage Gain, einmalig zuweisen geht mit /pa auto."
+L["Only applies in raids. Expects lines like \"PI: YourName TargetName\"."] =
+    "Gilt nur in Raids. Erwartet Zeilen wie \"PI: DeinName ZielName\"."
+L["Neither MRT nor NorthernSkyRaidTools is enabled, so there is no note to read."] =
+    "Weder MRT noch NorthernSkyRaidTools ist aktiviert, es gibt also keine Note zu lesen."
+L["Reading from %s on ready check, pull and roster changes. /pa still overrides it."] =
+    "Liest aus %s bei Ready Check, Pull und Änderungen der Gruppe. /pa hat weiterhin Vorrang."
+L[" and "] = " und "
+
+L["%s Power Infusion, 4-piece values"] = "%s, Seele der Macht, Werte mit 4er-Bonus"
+L[", updated %s"] = ", Stand %s"
+L[" - your group"] = " - deine Gruppe"
+L["unknown"] = "unbekannt"
+L["active"] = "aktiv"
+L["Hero talent unknown for %s player - the lower value is used"] =
+    "Heldentalent bei %s Spieler unbekannt - der niedrigere Wert wird verwendet"
+L["Hero talent unknown for %s players - the lower value is used"] =
+    "Heldentalent bei %s Spielern unbekannt - der niedrigere Wert wird verwendet"
+L["No one present matches the list."] = "Niemand hier passt zur Liste."
+L["Join a group to see who matches."] = "Tritt einer Gruppe bei, um zu sehen, wer passt."
+L["%s member(s) report no specialisation"] = "%s Mitglied(er) melden keine Spezialisierung"
+
+L["You are in %s, so profile \"%s\" is active."] =
+    "Du bist in %s, deshalb ist das Profil \"%s\" aktiv."
+L["You are in %s. Automatic switching is off, so \"%s\" stays active until you pick another one."] =
+    "Du bist in %s. Der automatische Wechsel ist aus, deshalb bleibt \"%s\" aktiv, bis du ein anderes wählst."
 L["RAID NOTE"] = "Raid Note"
 L["DAMAGE GAIN"] = "Damage Gain"
 L["LIST"] = "Liste"
@@ -173,6 +268,10 @@ L["Anyone whose specialisation the addon has not heard yet shows an empty box. T
 
 -- ─── Raid note ───────────────────────────────────────────────────────────────
 
+L["Raid Note Lines"] = "Zeilen für die Raid Note"
+L["Raid note format"] = "Format der Raid Note"
+L["PriestAssist reads Power Infusion assignments out of the raid note in MRT or NorthernSkyRaidTools. One line per priest:"] =
+    "PriestAssist liest die Zuweisungen für Seele der Macht aus der Raid Note in MRT oder NorthernSkyRaidTools. Eine Zeile pro Priester:"
 L["The first name is the priest, the second is the player they infuse."] =
     "Der erste Name ist der Priester, der zweite der Spieler, auf den er sie wirkt."
 L["Only the line naming you is used, the rest of the note is ignored, and realm suffixes make no difference."] =
